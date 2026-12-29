@@ -8,10 +8,12 @@ import type { Surface } from './textures';
 
 export interface Smith {
   reset(): void;
-  /** Start a sweep. side is -1 or 1. */
-  swing(side: number): void;
+  /** Start a sweep. side is -1 or 1. power: a ricochet, which goes all the way round. */
+  swing(side: number, power: boolean): void;
   /** The shield met an ingot that came down at this direction. */
-  strike(phi: number): void;
+  strike(phi: number, power: boolean): void;
+  /** The shield is out of use for this long, and hangs until it is back. */
+  stagger(seconds: number): void;
   flinch(): void;
   /** angle: the direction to face. down: the run is lost. */
   update(dt: number, angle: number, down: boolean): void;
@@ -118,16 +120,29 @@ export function buildSmith(kit: Kit, scene: THREE.Scene, plate: Surface): Smith 
   let thrust = 0;
   let flinch = 0;
   let fallen = 0;
+  let spin = 0; // what is left of a full turn
+  let heavy = 0; // how hard this swing is, for the light behind it
+  let hang = 0;
+  let droop = 0;
+  const pale = new THREE.Color(0xffd9a8);
+  const white = new THREE.Color(0xd8ecff);
 
   return {
-    reset() { facing = 0; swung = SWING_TIME; from = 0; to = 0; offset = 0; thrust = 0; flinch = 0; fallen = 0; },
-    swing(side) { from = -side * SWEEP; to = side * 0.9; swung = 0; },
-    strike(phi) {
+    reset() { facing = 0; swung = SWING_TIME; from = 0; to = 0; offset = 0; thrust = 0; flinch = 0; fallen = 0; spin = 0; heavy = 0; hang = 0; droop = 0; },
+    swing(side, power) {
+      from = -side * SWEEP; to = side * 0.9; swung = 0;
+      heavy = power ? 1 : 0;
+      if (power && !kit.reducedMotion) spin = side * TAU;
+    },
+    strike(phi, power) {
       from = Math.max(-1.3, Math.min(1.3, turn(facing, phi)));
       to = -Math.sign(from || 1) * 0.35;
       swung = 0;
-      thrust = 1;
+      thrust = power ? 1.5 : 1;
+      heavy = power ? 1 : 0;
+      if (!power) spin = 0;
     },
+    stagger(seconds) { hang = seconds; },
     flinch() { flinch = 1; },
     update(dt, angle, down) {
       clock += dt;
@@ -137,21 +152,25 @@ export function buildSmith(kit: Kit, scene: THREE.Scene, plate: Surface): Smith 
       if (u < 1) offset = from + (to - from) * (1 - (1 - u) * (1 - u));
       else offset *= Math.exp(-dt * 13);
       thrust *= Math.exp(-dt * 11);
+      spin *= Math.exp(-dt * 13);
+      hang = Math.max(0, hang - dt);
+      droop += ((hang > 0 ? 1 : 0) - droop) * Math.min(1, dt * 16);
       flinch = Math.max(0, flinch - dt * 3);
       fallen += ((down ? 1 : 0) - fallen) * Math.min(1, dt * 6);
       const breath = Math.sin(clock * 2.4) * 0.014;
-      root.rotation.y = -facing;
-      pivot.rotation.y = -(facing + offset);
+      root.rotation.y = -(facing + spin);
+      pivot.rotation.y = -(facing + offset + spin);
       torso.rotation.y = -offset * 0.45;
-      torso.rotation.x = -thrust * 0.22 + flinch * 0.3 - fallen * 0.55;
+      torso.rotation.x = -thrust * 0.22 + flinch * 0.3 - (fallen + droop * 0.35) * 0.55;
       torso.position.y = breath - fallen * 0.22;
       head.rotation.x = flinch * 0.3 - fallen * 0.4;
-      pivot.position.y = breath - fallen * 0.5;
+      pivot.position.y = breath - (fallen + droop * 0.5) * 0.5;
       shield.position.z = -1.12 - thrust * 0.42;
-      shield.rotation.x = -thrust * 0.35 - fallen * 0.7;
-      fan.opacity = u < 1 ? (1 - u) * 0.34 : 0;
-      trails[0].visible = to < 0;
-      trails[1].visible = to >= 0;
+      shield.rotation.x = -thrust * 0.35 - (fallen + droop) * 0.7;
+      fan.opacity = u < 1 ? (1 - u) * (0.34 + heavy * 0.4) : 0;
+      fan.color.copy(heavy > 0 ? white : pale);
+      trails[0].visible = to < 0 || heavy > 0;
+      trails[1].visible = to >= 0 || heavy > 0;
     },
   };
 }

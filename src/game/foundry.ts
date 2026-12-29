@@ -12,6 +12,8 @@ export interface Foundry {
   flash(mould: number, good: boolean): void;
   /** The floor lights go red for a moment. */
   alarm(): void;
+  /** The speed went up: the furnaces and the melt flare. */
+  surge(): void;
   /** facing: the mould the smith faces, or -1. heat: 0 to 1, how hot the hall runs. */
   update(dt: number, facing: number, heat: number): void;
 }
@@ -202,6 +204,7 @@ export function buildFoundry(kit: Kit, scene: THREE.Scene): Foundry {
 
   let time = 0;
   let alarm = 0;
+  let surge = 0;
   const hot = new THREE.Color(0xff7a30);
   const red = new THREE.Color(0xff1405);
   return {
@@ -217,15 +220,18 @@ export function buildFoundry(kit: Kit, scene: THREE.Scene): Foundry {
       pourLight.intensity = 55;
     },
     alarm() { alarm = 1; },
+    surge() { surge = 1; },
     update(dt, facing, heat) {
       time += dt;
       const flicker = 0.92 + Math.sin(time * 11) * 0.05 + Math.sin(time * 23.7) * 0.04;
       alarm = Math.max(0, alarm - dt * 1.5);
+      surge = Math.max(0, surge - dt * 0.8);
+      const flare = kit.reducedMotion ? 0 : surge * surge;
       fireLight.color.copy(hot).lerp(red, alarm);
-      fireLight.intensity = (55 + heat * 60 + alarm * 90) * flicker;
+      fireLight.intensity = (55 + heat * 60 + alarm * 90 + flare * 130) * flicker;
       pourLight.intensity *= Math.exp(-dt * 7);
-      melt.emissiveIntensity = (1.1 + heat * 1.3 + alarm * 1.6) * flicker;
-      flames.forEach((fire, i) => { fire.emissiveIntensity = 1.5 + heat * 0.8 + Math.sin(time * (9 + i * 1.7) + i) * 0.16; });
+      melt.emissiveIntensity = (1.1 + heat * 1.3 + alarm * 1.6 + flare * 1.8) * flicker;
+      flames.forEach((fire, i) => { fire.emissiveIntensity = 1.5 + heat * 0.8 + flare * 2 + Math.sin(time * (9 + i * 1.7) + i) * 0.16; });
       chains.forEach((chain, i) => { chain.rotation.z = Math.sin(time * 0.7 + i * 1.9) * 0.05; chain.rotation.x = Math.sin(time * 0.53 + i) * 0.04; });
       moulds.forEach((mould, i) => {
         mould.glow *= Math.exp(-dt * 2.6);

@@ -11,6 +11,7 @@ interface Note { text: string; css: string; x: number; y: number; z: number; age
 export class Overlay {
   private notes: Note[] = [];
   private pulse = 0;
+  private cleared = 0;
 
   constructor(private readonly kit: Kit, private readonly view: View) {}
 
@@ -18,6 +19,7 @@ export class Overlay {
   clear(): void {
     this.notes = [];
     this.pulse = 0;
+    this.cleared = 0;
     const canvas = this.kit.hud.canvas;
     canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
   }
@@ -29,6 +31,9 @@ export class Overlay {
 
   spill(): void { this.pulse = 1; }
 
+  /** A place on the floor was cleared. */
+  sweep(): void { this.cleared = 1; }
+
   draw(dt: number, onFloor: number): void {
     const canvas = this.kit.hud.canvas;
     const ctx = canvas.getContext('2d');
@@ -36,6 +41,7 @@ export class Overlay {
     const layout = this.kit.hud.layout();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     this.pulse = Math.max(0, this.pulse - dt * 1.8);
+    this.cleared = Math.max(0, this.cleared - dt * 1.4);
     ctx.save();
     ctx.beginPath();
     ctx.rect(layout.free.left, layout.free.top, layout.free.right - layout.free.left, layout.free.bottom - layout.free.top);
@@ -62,10 +68,12 @@ export class Overlay {
     for (let i = 0; i < FLOOR_LIMIT; i += 1) {
       const newest = i === onFloor - 1 && !this.kit.reducedMotion ? this.pulse * 3 : 0;
       const px = x + i * 28;
+      const free = i === onFloor ? this.cleared : 0; // the place just cleared shines, then goes dark
       ctx.beginPath();
       ctx.rect(px - newest, y + 20 - newest, 22 + newest * 2, 11 + newest * 2);
       ctx.fillStyle = i < onFloor ? '#ff5b3d' : 'rgba(12, 8, 6, 0.6)';
       ctx.fill();
+      if (free > 0) { ctx.globalAlpha = free; ctx.fillStyle = '#ffe7b0'; ctx.fill(); ctx.globalAlpha = 1; }
       ctx.lineWidth = 2;
       ctx.strokeStyle = i < onFloor ? '#ffd9cf' : 'rgba(246, 236, 225, 0.75)';
       ctx.stroke();

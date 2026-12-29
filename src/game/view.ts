@@ -84,7 +84,7 @@ export class View {
   private stand(layout: HudLayout): Stand {
     const { free } = layout;
     const beside: Rect = layout.shape === 'upright'
-      ? { left: free.left, top: free.top, right: free.right, bottom: free.top + (free.bottom - free.top) * 0.27 }
+      ? { left: free.left, top: free.top, right: free.right, bottom: free.top + (free.bottom - free.top) * 0.215 }
       : { left: free.left + (free.right - free.left) * (layout.shape === 'short' ? 0.56 : 0.42), top: free.top, right: free.right, bottom: free.bottom };
     const rooms: Rect[] = [this.menu ? beside : free];
     // On a phone on its side the space between the notice and the buttons may hold a larger picture than the space above them.

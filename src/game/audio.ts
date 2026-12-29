@@ -10,12 +10,23 @@ export interface Sound {
   swing(): void;
   /** A clang. note picks the metal's pitch, perfect rings longer. */
   strike(note: number, perfect: boolean): void;
+  /** A ricochet: the hit, then the far rim. */
+  ricochet(note: number): void;
+  bounce(note: number): void;
+  /** A swing that met nothing. */
+  whiff(power: boolean): void;
+  /** smashed: broken for points, or else the shield ran into it. */
+  slag(smashed: boolean): void;
+  crumble(): void;
+  sweep(): void;
+  best(): void;
   /** The pour climbs with the chain. */
   pour(note: number, chain: number): void;
   reject(): void;
   spill(count: number): void;
   chain(multiplier: number): void;
-  wave(): void;
+  /** The speed went up. */
+  step(level: number): void;
   over(): void;
 }
 
@@ -133,6 +144,28 @@ export function createSound(kit: Kit): Sound {
     },
     start() { tone('triangle', step(0), step(0), 0.3, 0.2); tone('triangle', step(3), step(3), 0.5, 0.2, 0.1); },
     swing() { noise('bandpass', 500, 1700, 1.4, 0.15, 0.3); },
+    whiff(power) { noise('lowpass', power ? 700 : 900, 200, 0.8, power ? 0.34 : 0.18, power ? 0.3 : 0.14); if (power) tone('triangle', 120, 62, 0.26, 0.25); },
+    ricochet(note) {
+      const base = step(note + 3) * 2;
+      for (const [ratio, level] of [[1, 0.34], [1.5, 0.2], [2.76, 0.16], [5.4, 0.08]]) tone('sine', base * ratio, base * ratio * 1.004, 1.1 / Math.sqrt(ratio), level);
+      noise('highpass', 2400, 7000, 0.7, 0.16, 0.42);
+      tone('sine', 240, 48, 0.2, 0.7);
+    },
+    bounce(note) {
+      const base = step(note + 5) * 2;
+      for (const [ratio, level] of [[1, 0.24], [2.4, 0.14], [4.1, 0.08]]) tone('sine', base * ratio, base * ratio, 0.45 / Math.sqrt(ratio), level);
+      noise('highpass', 4000, 6500, 0.7, 0.06, 0.26);
+    },
+    slag(smashed) {
+      noise('lowpass', smashed ? 3200 : 1100, 180, 0.7, smashed ? 0.3 : 0.24, 0.55);
+      noise('bandpass', 1500, 500, 2, 0.12, 0.35, 0.03);
+      if (smashed) { tone('triangle', step(5), step(5), 0.25, 0.2, 0.03); return; }
+      tone('square', 104, 58, 0.3, 0.2);
+      tone('sine', 88, 40, 0.3, 0.6);
+    },
+    crumble() { noise('lowpass', 700, 160, 0.8, 0.22, 0.12); },
+    sweep() { [2, 4, 6, 8].forEach((n, i) => { tone('triangle', step(n), step(n), 0.3, 0.18, i * 0.06); }); noise('bandpass', 700, 4200, 0.9, 0.5, 0.12); },
+    best() { [3, 5, 7, 10].forEach((n, i) => { tone('triangle', step(n), step(n), 0.4, 0.2, i * 0.09); tone('sine', step(n) * 2, step(n) * 2, 0.5, 0.08, i * 0.09); }); },
     strike(note, perfect) {
       const base = step(note + 3) * 1.5;
       const length = perfect ? 0.95 : 0.5;
@@ -154,7 +187,12 @@ export function createSound(kit: Kit): Sound {
       tone('sawtooth', ROOT * (onFloor > 1 ? 0.94 : 1.06), ROOT * 0.7, 0.45, 0.1);
     },
     chain(multiplier) { for (let i = 0; i < 3; i += 1) tone('triangle', step(i * 2 + Math.min(4, multiplier - 2)), step(i * 2 + Math.min(4, multiplier - 2)), 0.22, 0.15, 0.1 + i * 0.07); },
-    wave() { for (const delay of [0, 0.22]) { tone('sawtooth', ROOT * 1.5, ROOT * 1.5, 0.18, 0.12, delay); tone('sawtooth', ROOT * 1.51, ROOT * 1.51, 0.18, 0.1, delay); } },
+    step(level) {
+      // A works hooter, a little higher each time.
+      const pitch = ROOT * Math.pow(2, (level % 12) / 12);
+      for (const delay of [0, 0.22]) { tone('sawtooth', pitch * 1.5, pitch * 1.5, 0.18, 0.12, delay); tone('sawtooth', pitch * 1.51, pitch * 1.51, 0.18, 0.1, delay); }
+      noise('bandpass', 300, 2600, 0.8, 0.8, 0.2);
+    },
     over() { [4, 3, 1, 0].forEach((n, i) => tone('triangle', step(n), step(n) * 0.98, 0.5, 0.22, 0.12 + i * 0.17)); tone('sine', 70, 28, 1.3, 0.6, 0.1); },
   };
 }

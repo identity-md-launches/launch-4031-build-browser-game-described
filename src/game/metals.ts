@@ -24,6 +24,9 @@ export const METALS: readonly Metal[] = [
   { name: 'Rose', r: 1, g: 0.05, b: 0.42, css: '#ff7fb4', angle: -Math.PI / 2, note: 3 },
 ];
 
+/** Slag: no metal, no mould. Ash grey, with a little heat left in its cracks. */
+export const SLAG = { r: 0.62, g: 0.6, b: 0.66, css: '#d5d2da' } as const;
+
 export const TAU = Math.PI * 2;
 
 /** The signed shortest turn from one angle to another, -PI to PI. */
@@ -61,4 +64,33 @@ export function flatBand(metal: number, size: number, inner: number): THREE.Buff
   const shape = outline(metal, size);
   shape.holes.push(new THREE.Path(outline(metal, size * inner).getPoints(24).reverse()));
   return new THREE.ShapeGeometry(shape, 24).rotateX(-Math.PI / 2);
+}
+
+/** The mark of slag on the floor: a ring broken into eight, where every metal's is whole. */
+export function brokenBand(size: number, inner: number): THREE.BufferGeometry {
+  const shapes: THREE.Shape[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * TAU;
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, size, a, a + TAU / 13, false);
+    shape.absarc(0, 0, size * inner, a + TAU / 13, a, true);
+    shape.closePath();
+    shapes.push(shape);
+  }
+  return new THREE.ShapeGeometry(shapes, 8).rotateX(-Math.PI / 2);
+}
+
+/** A rough lump, the same every time. */
+export function lump(size: number): THREE.BufferGeometry {
+  const geometry = new THREE.IcosahedronGeometry(size, 1);
+  const at = geometry.attributes.position;
+  for (let i = 0; i < at.count; i += 1) {
+    const x = at.getX(i);
+    const y = at.getY(i);
+    const z = at.getZ(i);
+    const k = 1 + 0.24 * Math.sin(x * 11.3 + 1) * Math.cos(z * 9.1) + 0.14 * Math.sin(y * 17.7 + x * 5.3);
+    at.setXYZ(i, x * k, y * k * 0.85, z * k);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
 }
