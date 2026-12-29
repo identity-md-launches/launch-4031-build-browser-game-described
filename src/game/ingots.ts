@@ -2,7 +2,7 @@
 // closes on the spot where it comes down, and the light it throws.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
-import { METALS, SLAG, brokenBand, flatBand, lump, outline } from './metals';
+import { METALS, SLAG, brokenBand, flatBand, lump, outline, vivid } from './metals';
 import { STRIKE_HEIGHT, type Ingot } from './rules';
 import type { Surface } from './textures';
 
@@ -21,7 +21,7 @@ interface Slot {
 
 export interface IngotView { update(ingots: readonly Ingot[], time: number): void }
 
-export function buildIngots(kit: Kit, scene: THREE.Scene, plate: Surface, glowMap: THREE.Texture): IngotView {
+export function buildIngots(kit: Kit, scene: THREE.Scene, plate: Surface, hotMap: THREE.Texture, crustMap: THREE.Texture, glowMap: THREE.Texture): IngotView {
   const bars = METALS.map((_, i) => {
     const geometry = new THREE.ExtrudeGeometry(outline(i, SIZE), { depth: 0.2, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.06, bevelSegments: 2, curveSegments: 20 });
     geometry.translate(0, 0, -0.1);
@@ -39,7 +39,7 @@ export function buildIngots(kit: Kit, scene: THREE.Scene, plate: Surface, glowMa
 
   const slots: Slot[] = [];
   for (let i = 0; i < POOL; i += 1) {
-    const hot = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ map: plate.map, bumpMap: plate.bump, bumpScale: 1.4, metalness: 0.1, roughness: 0.55 });
+    const hot = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ map: plate.map, bumpMap: plate.bump, bumpScale: 1.6, emissiveMap: hotMap, metalness: 0.1, roughness: 0.5 });
     const slot: Slot = {
       bar: new THREE.Mesh(bars[0], hot()),
       mirror: new THREE.Mesh(bars[0], hot()),
@@ -86,7 +86,9 @@ export function buildIngots(kit: Kit, scene: THREE.Scene, plate: Surface, glowMa
         const spread = ingot.phase === 'floor' ? 1 + Math.min(0.22, ingot.rested * 0.9) : 1;
         for (const mesh of [slot.bar, slot.mirror]) {
           const sign = mesh === slot.bar ? 1 : -1;
-          mesh.visible = true;
+          // The floor mirrors only what is close to it, dimmer the higher it is.
+          const seen = sign > 0 ? 1 : Math.max(0, 1 - ingot.y / 3.4);
+          mesh.visible = seen > 0;
           mesh.geometry = ingot.slag ? slagBar : bars[ingot.metal];
           mesh.position.set(ingot.x, ingot.y * sign, ingot.z);
           mesh.rotation.set((Math.sin(time * 5 + ingot.seed * 9) * 0.14 * wobble + spin) * sign, ingot.phase === 'floor' ? ingot.seed - 0.5 : 0, Math.cos(time * 4 + ingot.seed * 5) * 0.12 * wobble * sign);
@@ -95,13 +97,15 @@ export function buildIngots(kit: Kit, scene: THREE.Scene, plate: Surface, glowMa
           const shade = 0.16 - cool * 0.08; // dark under its own glow, or the lights would bleach the colour
           material.color.setRGB(metal.r * shade + 0.05, metal.g * shade + 0.05, metal.b * shade + 0.05);
           material.emissive.setRGB(metal.r, metal.g, metal.b);
-          material.emissiveIntensity = (1.05 - cool * 1.0) * (sign > 0 ? 1 : 0.8);
+          material.emissiveIntensity = (1.45 - cool * 1.33) * vivid(metal) * (sign > 0 ? 1 : seen * seen * 0.9);
+          if (sign < 0) material.color.multiplyScalar(seen);
+          material.emissiveMap = ingot.slag ? crustMap : hotMap;
           if (ingot.slag) {
             // It tumbles, and gives almost no light.
             mesh.rotation.set((time * 1.7 + ingot.seed * 9) * sign, ingot.seed * 6, (time * 1.1) * sign);
-            material.color.setRGB(0.27, 0.27, 0.31);
-            material.emissive.setRGB(0.5, 0.13, 0.03);
-            material.emissiveIntensity = 0.22;
+            material.color.setRGB(0.2 * seen, 0.2 * seen, 0.23 * seen);
+            material.emissive.setRGB(0.7, 0.2, 0.05);
+            material.emissiveIntensity = 0.4 * seen;
           }
           material.roughness = ingot.slag ? 0.95 : 0.55;
         }

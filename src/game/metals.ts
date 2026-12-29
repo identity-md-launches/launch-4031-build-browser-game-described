@@ -27,6 +27,9 @@ export const METALS: readonly Metal[] = [
 /** Slag: no metal, no mould. Ash grey, with a little heat left in its cracks. */
 export const SLAG = { r: 0.62, g: 0.6, b: 0.66, css: '#d5d2da' } as const;
 
+/** How bright a metal may glow before the picture bleaches its colour: green needs less light than the rest. */
+export const vivid = (metal: { r: number; g: number; b: number }): number => Math.min(1, 0.42 / (0.21 * metal.r + 0.72 * metal.g + 0.07 * metal.b));
+
 export const TAU = Math.PI * 2;
 
 /** The signed shortest turn from one angle to another, -PI to PI. */

@@ -8,7 +8,9 @@ One kit serves every kind of game. The brief of each job says which kind it is b
 (an adventure, an arcade game, a joke game, a puzzle, a calm place, or whatever its
 creator described) and with that how long a run is, how it ends and what it is scored on.
 
-The sample game is Lamplight: a lamplighter crossing a fogbound ruin at night.
+The game in `src/game` is **Ricochet Foundry**: stand on a casting floor and bat falling ingots of hot metal
+into the moulds of their colour, faster and faster, until three lie on the floor. [DESIGN.md](DESIGN.md) says how it
+plays, how it is built and what was checked.
 
 ## Run it
 
@@ -23,6 +25,16 @@ npm run dev
 ```bash
 npm run build
 ```
+
+```bash
+npx vite preview
+```
+
+`npm run dev` serves the source while you work on it. `npm run build` rebuilds the site into `dist/`, and `npx vite preview`
+serves that build. `dist/` uses relative addresses, so any static host can serve it from any folder.
+
+Last checked on 2026-12-29: `npm run build` and `npx tsc --noEmit` pass. The play checks, their results and what was not checked
+are under "Validation" in DESIGN.md.
 
 `npm run build` first reads `src/game` the way the publisher will (`scan/check.mjs`) and
 stops, naming the file, the line and the reason, if the publisher would refuse the source.

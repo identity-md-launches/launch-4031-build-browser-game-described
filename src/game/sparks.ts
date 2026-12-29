@@ -31,12 +31,15 @@ export class Sparks {
   private readonly at: THREE.BufferAttribute;
   private readonly tint: THREE.BufferAttribute;
   private readonly geometry = new THREE.BufferGeometry();
+  /** How many may be in the air at once. */
+  limit: number;
   private embers = 0;
   private readonly tail = new THREE.Vector3();
   private readonly side = new THREE.Vector3();
   private readonly eye = new THREE.Vector3();
 
-  constructor(private readonly capacity: number) {
+  constructor(capacity: number) {
+    this.limit = capacity;
     const corners = new Float32Array(capacity * 8);
     const index: number[] = [];
     for (let i = 0; i < capacity; i += 1) {
@@ -59,7 +62,7 @@ export class Sparks {
   }
 
   private emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, r: number, g: number, b: number, fall: number): void {
-    if (this.live.length >= this.capacity) return;
+    if (this.live.length >= this.limit) return;
     const s = this.spare.pop() ?? { x, y, z, vx, vy, vz, life, full: life, size, r, g, b, fall };
     s.x = x; s.y = y; s.z = z; s.vx = vx; s.vy = vy; s.vz = vz;
     s.life = life; s.full = life; s.size = size; s.r = r; s.g = g; s.b = b; s.fall = fall;

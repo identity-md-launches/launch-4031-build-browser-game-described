@@ -40,11 +40,20 @@ function wear(ctx: CanvasRenderingContext2D, size: number, random: () => number,
     const x = random() * size;
     const y = random() * size;
     const r = size * (0.02 + random() * 0.12);
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, random() < 0.6 ? dark : light);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    const tone = random() < 0.6 ? dark : light;
+    // What runs over one edge comes in at the other, so the sheet repeats without a seam.
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const cx = x + ox;
+        const cy = y + oy;
+        if (cx + r < 0 || cx - r > size || cy + r < 0 || cy - r > size) continue;
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        g.addColorStop(0, tone);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      }
+    }
   }
   ctx.lineWidth = 1;
   for (let i = 0; i < scratches; i += 1) {
@@ -60,13 +69,57 @@ function wear(ctx: CanvasRenderingContext2D, size: number, random: () => number,
   }
 }
 
+interface Cell { edge: number; id: number }
+
+/** Irregular cells that repeat without a seam: how far a point is from the nearest edge, and a number for its cell. */
+function cells(count: number, random: () => number): (u: number, v: number) => Cell {
+  const px: number[] = [];
+  const py: number[] = [];
+  const tone: number[] = [];
+  for (let i = 0; i < count * count; i += 1) { px.push(0.12 + random() * 0.76); py.push(0.12 + random() * 0.76); tone.push(random()); }
+  const found: Cell = { edge: 0, id: 0 };
+  return (u, v) => {
+    const x = u * count;
+    const y = v * count;
+    const cx = Math.floor(x);
+    const cy = Math.floor(y);
+    let first = 9;
+    let second = 9;
+    for (let oy = -1; oy <= 1; oy += 1) {
+      for (let ox = -1; ox <= 1; ox += 1) {
+        const at = (((cy + oy) % count) + count) % count * count + (((cx + ox) % count) + count) % count;
+        const dx = cx + ox + px[at] - x;
+        const dy = cy + oy + py[at] - y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < first) { second = first; first = d; found.id = tone[at]; } else if (d < second) second = d;
+      }
+    }
+    found.edge = second - first;
+    return found;
+  };
+}
+
+/** Fills a square sheet pixel by pixel. */
+function paint(on: Sheet, size: number, shade: (u: number, v: number, out: [number, number, number]) => void): void {
+  const image = on.ctx.createImageData(size, size);
+  const out: [number, number, number] = [0, 0, 0];
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      shade(x / size, y / size, out);
+      const at = (y * size + x) * 4;
+      image.data[at] = out[0]; image.data[at + 1] = out[1]; image.data[at + 2] = out[2]; image.data[at + 3] = 255;
+    }
+  }
+  on.ctx.putImageData(image, 0, 0);
+}
+
 export interface Surface { map: THREE.Texture; bump: THREE.Texture }
 
 export const FLOOR_RADIUS = 7;
 
 /** The casting floor: ring plates with bolts, a worn strike ring, and a lane to each mould. */
 export function floorSurface(kit: Kit): Surface {
-  const size = kit.quality === 'low' ? 512 : 1024;
+  const size = kit.quality === 'low' ? 512 : kit.quality === 'medium' ? 1024 : 2048;
   const random = makeRandom(7);
   const colour = sheet(kit, size, size, '#6a625c');
   const height = sheet(kit, size, size, '#8a8a8a');
@@ -74,16 +127,34 @@ export function floorSurface(kit: Kit): Surface {
   const h = height.ctx;
   const mid = size / 2;
   const unit = mid / FLOOR_RADIUS;
-  wear(c, size, random, 170, 500, 'rgba(12,10,10,0.35)', 'rgba(150,128,112,0.10)');
-  wear(h, size, random, 90, 700, 'rgba(60,60,60,0.35)', 'rgba(190,190,190,0.25)');
+  const spokes = [8, 12, 16, 24];
+  const edges = [0.9, 2.55, 3.7, 5.55, FLOOR_RADIUS];
+  // Every plate was cast on its own day: each has a tone and a height of its own.
+  for (let band = 0; band < spokes.length; band += 1) {
+    for (let i = 0; i < spokes[band]; i += 1) {
+      const from = ((i + 0.5) / spokes[band]) * TAU;
+      const to = from + TAU / spokes[band];
+      const t = random();
+      const warm = random() * 12;
+      for (const [ctx, fill] of [[c, `rgb(${Math.round(88 + t * 38 + warm)},${Math.round(82 + t * 36 + warm * 0.4)},${Math.round(80 + t * 36)})`], [h, `rgb(${Math.round(118 + t * 30)},0,0)`]] as Array<[CanvasRenderingContext2D, string]>) {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.arc(mid, mid, edges[band + 1] * unit, from, to);
+        ctx.arc(mid, mid, edges[band] * unit, to, from, true);
+        ctx.fill();
+      }
+    }
+  }
+  wear(c, size, random, 150, 260, 'rgba(14,11,10,0.30)', 'rgba(170,140,118,0.10)');
+  wear(h, size, random, 90, 320, 'rgba(60,60,60,0.30)', 'rgba(190,190,190,0.2)');
   const seam = (draw: (ctx: CanvasRenderingContext2D) => void): void => {
-    c.strokeStyle = 'rgba(8,7,7,0.9)'; c.lineWidth = unit * 0.05; draw(c);
+    // A worn, pale lip on both sides of a dark gap.
+    c.strokeStyle = 'rgba(196,176,158,0.28)'; c.lineWidth = unit * 0.11; draw(c);
+    c.strokeStyle = 'rgba(8,7,7,0.95)'; c.lineWidth = unit * 0.055; draw(c);
     h.strokeStyle = '#1c1c1c'; h.lineWidth = unit * 0.06; draw(h);
   };
   const rings = [2.55, 3.7, 5.55];
   for (const r of rings) seam((ctx) => { ctx.beginPath(); ctx.arc(mid, mid, r * unit, 0, TAU); ctx.stroke(); });
-  const spokes = [8, 12, 16, 24];
-  const edges = [0.9, 2.55, 3.7, 5.55, FLOOR_RADIUS];
   for (let band = 0; band < spokes.length; band += 1) {
     for (let i = 0; i < spokes[band]; i += 1) {
       const a = ((i + 0.5) / spokes[band]) * TAU;
@@ -109,6 +180,12 @@ export function floorSurface(kit: Kit): Surface {
   c.beginPath(); c.arc(mid, mid, STRIKE_RADIUS * unit, 0, TAU); c.stroke();
   c.strokeStyle = 'rgba(214,190,166,0.35)'; c.lineWidth = unit * 0.035;
   for (const r of [STRIKE_RADIUS - 0.62, STRIKE_RADIUS + 0.62]) { c.beginPath(); c.arc(mid, mid, r * unit, 0, TAU); c.stroke(); }
+  // The rim, scorched by the melt that runs round it.
+  const scorch = c.createRadialGradient(mid, mid, 5.7 * unit, mid, mid, FLOOR_RADIUS * unit);
+  scorch.addColorStop(0, 'rgba(40,14,6,0)');
+  scorch.addColorStop(1, 'rgba(40,14,6,0.75)');
+  c.fillStyle = scorch;
+  c.fillRect(0, 0, size, size);
   // A painted lane to each mould.
   METALS.forEach((metal) => {
     for (let r = 2.75; r < MOULD_RADIUS - 1.1; r += 0.34) {
@@ -157,32 +234,115 @@ export function brickSurface(kit: Kit): Surface {
   return { map: texture(colour, true, true), bump: texture(height, false, true) };
 }
 
-/** Dark crust with bright cracks, for the melt around the platform. */
+/** Dark plates of crust with bright cracks between them, for the melt around the platform and the heat left in slag. */
 export function crustTexture(kit: Kit): THREE.Texture {
+  const size = kit.quality === 'low' ? 256 : 512;
   const random = makeRandom(58);
-  const made = sheet(kit, 512, 512, '#3a1408');
+  const made = sheet(kit, size, size, '#3a1408');
+  const coarse = cells(6, random);
+  const fine = cells(15, random);
+  paint(made, size, (u, v, out) => {
+    const bu = u + Math.sin((v * 3 + u) * TAU) * 0.02;
+    const bv = v + Math.sin((u * 2 - v) * TAU) * 0.02;
+    const big = coarse(bu, bv);
+    const plateTone = big.id;
+    const crack = Math.exp(-big.edge * 13);
+    const small = Math.exp(-fine(bu, bv).edge * 9) * (0.1 + plateTone * 0.4);
+    const heat = Math.min(1, crack * 1.15 + small * 0.65);
+    out[0] = 26 + plateTone * 26 + heat * 225;
+    out[1] = 7 + plateTone * 6 + heat * heat * 175;
+    out[2] = 3 + heat * heat * heat * 95;
+  });
+  return texture(made, true, true);
+}
+
+/** Broad worn flagstones for the hall, dark and cool so the metal keeps the light. */
+export function flagSurface(kit: Kit): Surface {
+  const size = kit.quality === 'low' ? 512 : 1024;
+  const random = makeRandom(91);
+  const colour = sheet(kit, size, size, '#2a2624');
+  const height = sheet(kit, size, size, '#808080');
+  const slabs = cells(7, random);
+  paint(colour, size, (u, v, out) => {
+    const slab = slabs(u + Math.sin(v * 5 * TAU) * 0.004, v + Math.sin(u * 4 * TAU) * 0.004);
+    const joint = Math.min(1, slab.edge / 0.055);
+    const tone = (0.55 + slab.id * 0.55) * (0.22 + 0.78 * joint) + (random() - 0.5) * 0.07;
+    out[0] = 86 * tone; out[1] = 77 * tone; out[2] = 75 * tone;
+  });
+  const again = cells(7, makeRandom(91));
+  paint(height, size, (u, v, out) => {
+    const slab = again(u + Math.sin(v * 5 * TAU) * 0.004, v + Math.sin(u * 4 * TAU) * 0.004);
+    const lift = Math.min(1, slab.edge / 0.11);
+    out[0] = 40 + lift * (130 + slab.id * 50) + (random() - 0.5) * 10;
+    out[1] = out[0]; out[2] = out[0];
+  });
+  wear(colour.ctx, size, random, 60, 40, 'rgba(6,5,5,0.55)', 'rgba(130,104,88,0.14)');
+  return { map: texture(colour, true, true), bump: texture(height, false, true) };
+}
+
+/** Hot metal: brightest in the middle, duller at the skin, with flakes of dark scale. Laid out so the middle of a shape is the middle of the sheet. */
+export function hotTexture(kit: Kit): THREE.Texture {
+  const random = makeRandom(12);
+  const made = sheet(kit, 256, 256, '#8f8f8f');
   const c = made.ctx;
-  wear(c, 512, random, 90, 0, 'rgba(10,4,2,0.8)', 'rgba(190,80,30,0.5)');
-  c.lineCap = 'round';
-  for (let i = 0; i < 90; i += 1) {
-    let x = random() * 512;
-    let y = random() * 512;
-    let a = random() * TAU;
-    c.strokeStyle = random() < 0.4 ? 'rgba(255,214,150,0.85)' : 'rgba(255,130,60,0.75)';
-    c.lineWidth = 1 + random() * 3;
+  const g = c.createRadialGradient(128, 128, 10, 128, 128, 150);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.45, '#e6e6e6');
+  g.addColorStop(1, '#8a8a8a');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 256, 256);
+  wear(c, 256, random, 34, 0, 'rgba(60,40,34,0.42)', 'rgba(255,255,255,0.4)');
+  for (let i = 0; i < 70; i += 1) {
+    const r = 1.5 + random() * 5;
+    c.fillStyle = `rgba(36,22,18,${(0.25 + random() * 0.4).toFixed(2)})`;
     c.beginPath();
-    c.moveTo(x, y);
-    for (let k = 0; k < 6; k += 1) {
-      a += (random() - 0.5) * 1.5;
-      x += Math.cos(a) * 16;
-      y += Math.sin(a) * 16;
-      c.lineTo(x, y);
-    }
-    c.stroke();
+    c.ellipse(random() * 256, random() * 256, r, r * (0.4 + random() * 0.5), random() * TAU, 0, TAU);
+    c.fill();
   }
   const map = texture(made, true, true);
-  map.repeat.set(3, 3);
+  map.offset.set(0.5, 0.5);
   return map;
+}
+
+/** Fire seen through a furnace mouth. It repeats upward, so it can climb. */
+export function fireTexture(kit: Kit): THREE.Texture {
+  const random = makeRandom(77);
+  const made = sheet(kit, 128, 256, '#d2500f');
+  const c = made.ctx;
+  for (let i = 0; i < 130; i += 1) {
+    const x = random() * 128;
+    const y = random() * 256;
+    const w = 5 + random() * 12;
+    const l = 24 + random() * 60;
+    const tone = random();
+    c.fillStyle = tone < 0.4 ? 'rgba(120,26,4,0.35)' : tone < 0.8 ? 'rgba(255,150,40,0.35)' : 'rgba(255,232,150,0.4)';
+    for (const oy of [-256, 0, 256]) for (const ox of [-128, 0, 128]) { c.beginPath(); c.ellipse(x + ox, y + oy, w, l, 0, 0, TAU); c.fill(); }
+  }
+  return texture(made, true, true);
+}
+
+/** Cold daylight through a turning roof fan, as it falls on the floor. */
+export function fanTexture(kit: Kit): THREE.Texture {
+  const made = sheet(kit, 256, 256, '#000000');
+  const c = made.ctx;
+  const g = c.createRadialGradient(128, 128, 0, 128, 128, 126);
+  g.addColorStop(0, '#d8d8d8');
+  g.addColorStop(0.72, '#a0a0a0');
+  g.addColorStop(1, '#000000');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 256, 256);
+  c.lineCap = 'round';
+  // The blades block the light. Drawn a few times, wide to narrow, for a soft edge.
+  for (let soft = 0; soft < 5; soft += 1) {
+    c.fillStyle = 'rgba(0,0,0,0.42)';
+    for (let i = 0; i < 5; i += 1) {
+      const a = (i / 5) * TAU;
+      const half = 0.36 - soft * 0.035;
+      c.beginPath(); c.moveTo(128, 128); c.arc(128, 128, 128, a - half, a + half); c.fill();
+    }
+    c.beginPath(); c.arc(128, 128, 30 - soft * 2.5, 0, TAU); c.fill();
+  }
+  return texture(made, true, false);
 }
 
 /** A round soft light, for halos and for the glow an ingot throws on the floor. */
@@ -211,9 +371,35 @@ export function hallReflections(kit: Kit): THREE.Texture {
   blob(0, 0, 0, 20, 0.035, 0.03, 0.035, THREE.BackSide);
   blob(0, 4, -14, 4, 7, 2.6, 0.7, THREE.FrontSide);
   blob(-13, 6, 5, 2.5, 4, 1.8, 0.7, THREE.FrontSide);
-  blob(5, 15, 6, 4, 1.6, 2, 2.8, THREE.FrontSide);
+  blob(5, 15, 6, 4.5, 2.2, 2.7, 3.7, THREE.FrontSide);
   const generator = new THREE.PMREMGenerator(kit.renderer);
   const made = generator.fromScene(scene, 0.05).texture;
   generator.dispose();
   return made;
+}
+
+/** A ragged puff of smoke. */
+export function puffTexture(kit: Kit): THREE.Texture {
+  const random = makeRandom(44);
+  const made = sheet(kit, 128, 128, '#000000');
+  const c = made.ctx;
+  for (let i = 0; i < 46; i += 1) {
+    const a = random() * TAU;
+    const d = Math.sqrt(random()) * 34;
+    const r = 10 + random() * 20;
+    const x = 64 + Math.cos(a) * d;
+    const y = 64 + Math.sin(a) * d;
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.2)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // Nothing may reach the edge of the sheet.
+  const fade = c.createRadialGradient(64, 64, 34, 64, 64, 63);
+  fade.addColorStop(0, 'rgba(0,0,0,0)');
+  fade.addColorStop(1, 'rgba(0,0,0,1)');
+  c.fillStyle = fade;
+  c.fillRect(0, 0, 128, 128);
+  return texture(made, false, false);
 }

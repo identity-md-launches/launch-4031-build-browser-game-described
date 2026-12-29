@@ -89,6 +89,8 @@ export interface Ingot {
 }
 
 export interface RunEvents {
+  /** An ingot or slag starts to fall. */
+  drop(ingot: Ingot): void;
   swing(side: number, power: boolean): void;
   whiff(power: boolean): void;
   strike(ingot: Ingot): void;
@@ -252,6 +254,7 @@ export class Run {
       if (ingot.delay > 0) return;
       ingot.phase = 'fall';
       ingot.y += ingot.delay * ingot.speed;
+      this.events.drop(ingot);
     } else if (ingot.phase === 'fall') {
       ingot.y -= ingot.speed * dt;
       if (ingot.y > REST_HEIGHT) return;

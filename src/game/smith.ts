@@ -10,8 +10,8 @@ export interface Smith {
   reset(): void;
   /** Start a sweep. side is -1 or 1. power: a ricochet, which goes all the way round. */
   swing(side: number, power: boolean): void;
-  /** The shield met an ingot that came down at this direction. */
-  strike(phi: number, power: boolean): void;
+  /** The shield met something that came down at this direction. r, g, b: the light it leaves on the steel. */
+  strike(phi: number, power: boolean, r: number, g: number, b: number): void;
   /** The shield is out of use for this long, and hangs until it is back. */
   stagger(seconds: number): void;
   flinch(): void;
@@ -28,6 +28,11 @@ export function buildSmith(kit: Kit, scene: THREE.Scene, plate: Surface): Smith 
   const cloth = lit(0x7f93b8, 0, 0.9);
   const leather = lit(0xc07a45, 0.05, 0.8);
   const steel = lit(0xe6ebf2, 0.62, 0.3);
+  // The shield is the brightest steel in the hall, and keeps the heat of a hit for a moment.
+  const plateSteel = lit(0xf2f5fa, 0.78, 0.22);
+  plateSteel.emissive.setRGB(1, 1, 1);
+  plateSteel.emissiveIntensity = 0;
+  plateSteel.side = THREE.DoubleSide;
   const brass = lit(0xd19a45, 0.9, 0.35);
   const skin = lit(0xc98f6b, 0, 0.8);
   const visor = new THREE.MeshStandardMaterial({ color: 0x1a0e06, emissive: 0xffa040, emissiveIntensity: 1.3, roughness: 0.3, bumpMap: plate.bump });
@@ -45,10 +50,16 @@ export function buildSmith(kit: Kit, scene: THREE.Scene, plate: Surface): Smith 
   };
 
   // He is built facing up the screen, which is -z.
-  for (const x of [-0.17, 0.17]) {
-    mesh(new THREE.CapsuleGeometry(0.12, 0.26, 4, 12), cloth, x, 0.34, 0.02, root);
-    mesh(new THREE.BoxGeometry(0.2, 0.16, 0.34), leather, x, 0.08, -0.05, root);
-  }
+  // Each leg hangs from the hip, so he can step round.
+  const legs = [-0.17, 0.17].map((x) => {
+    const leg = new THREE.Group();
+    leg.position.set(x, 0.55, 0.02);
+    root.add(leg);
+    mesh(new THREE.CapsuleGeometry(0.12, 0.26, 4, 12), cloth, 0, -0.21, 0, leg);
+    mesh(new THREE.BoxGeometry(0.2, 0.16, 0.34), leather, 0, -0.47, -0.07, leg);
+    mesh(new THREE.CylinderGeometry(0.135, 0.15, 0.07, 12), brass, 0, -0.32, 0, leg);
+    return leg;
+  });
   const torso = new THREE.Group();
   root.add(torso);
   const chest = mesh(new THREE.CapsuleGeometry(0.3, 0.3, 6, 18), cloth, 0, 0.88, 0, torso);
@@ -81,8 +92,7 @@ export function buildSmith(kit: Kit, scene: THREE.Scene, plate: Surface): Smith 
   shield.add(face);
   const profile = ([[0, 0.17], [0.13, 0.165], [0.16, 0.1], [0.4, 0.075], [0.6, 0.01], [0.68, -0.05], [0.66, -0.08], [0.55, -0.04], [0, 0.03]] as Array<[number, number]>)
     .map(([r, y]) => new THREE.Vector2(r, y));
-  const bowl = mesh(new THREE.LatheGeometry(profile, 44), steel, 0, 0, 0, face);
-  steel.side = THREE.DoubleSide;
+  const bowl = mesh(new THREE.LatheGeometry(profile, 44), plateSteel, 0, 0, 0, face);
   bowl.castShadow = true;
   const rim = mesh(new THREE.TorusGeometry(0.67, 0.05, 10, 44), brass, 0, -0.05, 0, face);
   rim.rotation.x = Math.PI / 2;
@@ -124,17 +134,21 @@ export function buildSmith(kit: Kit, scene: THREE.Scene, plate: Surface): Smith 
   let heavy = 0; // how hard this swing is, for the light behind it
   let hang = 0;
   let droop = 0;
+  let stride = 0; // how fast he is turning, for his feet
+  let heat = 0; // left in the shield by a hit
   const pale = new THREE.Color(0xffd9a8);
   const white = new THREE.Color(0xd8ecff);
 
   return {
-    reset() { facing = 0; swung = SWING_TIME; from = 0; to = 0; offset = 0; thrust = 0; flinch = 0; fallen = 0; spin = 0; heavy = 0; hang = 0; droop = 0; },
+    reset() { facing = 0; swung = SWING_TIME; from = 0; to = 0; offset = 0; thrust = 0; flinch = 0; fallen = 0; spin = 0; heavy = 0; hang = 0; droop = 0; stride = 0; heat = 0; },
     swing(side, power) {
       from = -side * SWEEP; to = side * 0.9; swung = 0;
       heavy = power ? 1 : 0;
       if (power && !kit.reducedMotion) spin = side * TAU;
     },
-    strike(phi, power) {
+    strike(phi, power, r, g, b) {
+      heat = power ? 1.5 : 1;
+      plateSteel.emissive.setRGB(r, g, b);
       from = Math.max(-1.3, Math.min(1.3, turn(facing, phi)));
       to = -Math.sign(from || 1) * 0.35;
       swung = 0;
@@ -146,7 +160,16 @@ export function buildSmith(kit: Kit, scene: THREE.Scene, plate: Surface): Smith 
     flinch() { flinch = 1; },
     update(dt, angle, down) {
       clock += dt;
-      facing += turn(facing, angle) * (1 - Math.exp(-dt * 26));
+      const turned = turn(facing, angle) * (1 - Math.exp(-dt * 26));
+      facing += turned;
+      stride = Math.max(stride * Math.exp(-dt * 7), Math.min(1, Math.abs(turned) * 5));
+      heat *= Math.exp(-dt * 7);
+      plateSteel.emissiveIntensity = heat * 0.75;
+      legs.forEach((leg, i) => {
+        const side = i === 0 ? 1 : -1;
+        leg.rotation.x = Math.sin(clock * 24) * 0.55 * stride * side + thrust * 0.3 * side - fallen * 0.25;
+        leg.position.y = 0.55 + Math.max(0, Math.sin(clock * 24) * side) * 0.09 * stride - fallen * 0.1;
+      });
       swung = Math.min(SWING_TIME, swung + dt);
       const u = swung / SWING_TIME;
       if (u < 1) offset = from + (to - from) * (1 - (1 - u) * (1 - u));
@@ -167,7 +190,7 @@ export function buildSmith(kit: Kit, scene: THREE.Scene, plate: Surface): Smith 
       pivot.position.y = breath - (fallen + droop * 0.5) * 0.5;
       shield.position.z = -1.12 - thrust * 0.42;
       shield.rotation.x = -thrust * 0.35 - (fallen + droop) * 0.7;
-      fan.opacity = u < 1 ? (1 - u) * (0.34 + heavy * 0.4) : 0;
+      fan.opacity = u < 1 ? (1 - u) * (0.28 + heavy * 0.24) : 0;
       fan.color.copy(heavy > 0 ? white : pale);
       trails[0].visible = to < 0 || heavy > 0;
       trails[1].visible = to >= 0 || heavy > 0;

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { HudLayout, Kit, Rect } from '../platform/kit/types';
 import { TAU } from './metals';
@@ -13,6 +14,23 @@ import { MOULD_RADIUS } from './rules';
 const TILT = 1.02; // up from the floor, in radians
 const FIELD = 32;
 const MARGIN = 8;
+
+/** The last touch: darker corners and a darker top edge, where the read-outs stand over the fires. */
+const LENS = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: `
+varying vec2 vAt;
+void main() { vAt = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+uniform sampler2D tDiffuse;
+varying vec2 vAt;
+void main() {
+  vec4 seen = texture2D(tDiffuse, vAt);
+  vec2 off = (vAt - 0.5) * 1.15;
+  float edge = (1.0 - 0.45 * smoothstep(0.16, 0.7, dot(off, off))) * (1.0 - 0.5 * smoothstep(0.84, 1.0, vAt.y));
+  gl_FragColor = vec4(seen.rgb * edge, seen.a);
+}`,
+};
 
 interface Stand { distance: number; x: number; y: number }
 
@@ -29,6 +47,8 @@ export class View {
   private time = 0;
   private composer: EffectComposer | null = null;
   private composed = '';
+  /** The quality the composer was made for. */
+  private made: Kit['quality'] = 'low';
   private readonly size = new THREE.Vector2();
 
   /** Haze that hides the far end of the hall. It starts behind the platform, wherever the camera stands. */
@@ -131,11 +151,14 @@ export class View {
   render(renderer: THREE.WebGLRenderer): void {
     if (this.kit.quality === 'low') { renderer.render(this.scene, this.camera); return; }
     renderer.getDrawingBufferSize(this.size);
+    if (this.composer && this.made !== this.kit.quality) { this.composer.dispose(); this.composer = null; this.composed = ''; }
     if (!this.composer) {
+      this.made = this.kit.quality;
       const target = new THREE.WebGLRenderTarget(this.size.x, this.size.y, { type: THREE.HalfFloatType, samples: this.kit.quality === 'high' ? 4 : 0 });
       this.composer = new EffectComposer(renderer, target);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(this.size.x / 2, this.size.y / 2), 0.42, 0.55, 0.95));
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(this.size.x / 2, this.size.y / 2), 0.5, 0.6, 0.92));
+      this.composer.addPass(new ShaderPass(LENS));
       this.composer.addPass(new OutputPass());
     }
     const key = `${this.size.x}x${this.size.y}`;

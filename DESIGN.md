@@ -5,7 +5,7 @@
 A one-screen arcade game for keyboard and mouse, touch and controller. The smith stands on a round casting
 floor with four moulds around him. An ingot falls near him, a ring in its own shape closes on the floor under it, and
 the player faces the mould of its colour and swings as the ring closes, or risks a ricochet for far more. Slag punishes
-a careless swing. The hall is dark brick and iron;
+a careless swing. The hall is dark flagstone, brick and iron, lit by its own fires and one lamp over the casting floor;
 only the metal, the moulds and the melt are bright, so the brightest things are always the ones that matter.
 
 The kit (`src/platform`, read-only) owns the title, pause, settings, controls and end screens and the
@@ -17,12 +17,15 @@ read-outs. The game owns everything in `src/game`:
 | `rules.ts` | `Run`: waves, swing, flight, score, speed, and `SHIFTS`, the three levels. No drawing, no sound |
 | `aim.ts` | `Aim`: move or look to a direction and a mould |
 | `metals.ts` | `METALS`: colour, shape, place and pitch of each metal; `SLAG` and its shapes |
-| `foundry.ts`, `smith.ts`, `ingots.ts`, `sparks.ts` | the hall, the player, the metal, sparks and embers |
+| `foundry.ts`, `smith.ts`, `ingots.ts`, `sparks.ts` | the hall and its lights, the player, the metal, sparks and embers |
+| `machines.ts` | the two trip hammers that keep the music's beat, and the cart of billets |
+| `smoke.ts` | `Smoke`: haze from the melt, steam from a pour or a spill |
+| `batch.ts` | `Batch`: joins what never moves into one mesh for each material |
 | `shock.ts` | `Shocks`: rings of light that run out from a hit |
 | `textures.ts` | every painted texture and the reflections |
-| `view.ts` | `View`: fixed camera, fit to the view, haze, bloom |
+| `view.ts` | `View`: fixed camera, fit to the view, haze, bloom, darker edges |
 | `overlay.ts` | `Overlay`: what is drawn on the HUD canvas |
-| `audio.ts` | `createSound`: furnace bed, trip hammer, effects |
+| `audio.ts` | `createSound`: furnace bed, the music in layers, effects heard from their side of the hall |
 
 ## Rules and tuning
 
@@ -65,7 +68,7 @@ Screens: `theme` in `index.ts`, accent `#ff9d3f`, ink `#f6ece1`, surface `#140d0
 
 Slag is `#d5d2da` in text and has a ring broken into eight, where every metal's is whole.
 
-The light each metal gives is its linear `r`, `g`, `b` in `METALS`. A metal colour is used only for that metal. Red
+The light each metal gives is its linear `r`, `g`, `b` in `METALS`, held down by `vivid` so that green does not bleach. A metal colour is used only for that metal. Red
 (`#ff5b3d`) means an ingot on the floor, `#ff9a86` a lost chain, `#ffe7b0` the streak bonus. Canvas text is `#f6ece1`, one of those or a metal colour, outlined in `rgba(12, 8, 6, 0.85)`.
 
 ## Typography
@@ -87,8 +90,34 @@ The floor count sits under the objective. Everything on the canvas is clipped to
 
 ## Elevation & Depth
 
-One shadow-casting light from nearly overhead, so a falling ingot's shadow lands near its ring. The floor is slightly
-clear and hot metal is drawn a second time below it, which is the reflection. Haze starts behind the platform. Bloom is skipped at low quality.
+- **Light** (`foundry.ts`): one shadow-casting lamp nearly overhead, as bright at the roof as at the floor, so a falling ingot's shadow lands
+  near its ring and its colour holds all the way down. A cold sky and a cold window fill the shadows. The furnaces, a pour and the three lowest ingots add their own light.
+- **Shadow on the ground:** everything that stands also has a soft dark patch under it, which is what remains at low quality, where the kit turns shadows off.
+- **Reflection:** the floor is slightly clear and hot metal is drawn a second time below it, fading out by 3.4 above the floor. Every lit surface reflects `hallReflections`.
+- **Air:** haze starts behind the platform; smoke and embers rise from the melt; daylight falls through turning roof fans.
+- **After the picture** (`view.ts`): bloom, then corners and the top edge darkened so the read-outs stand clear of the fires. All of it is skipped at low quality.
+
+## Materials
+
+Every lit surface has its own roughness and a painted colour or heat texture with relief. The sheets are painted once in `textures.ts`.
+
+| Sheet | Used on |
+| --- | --- |
+| `floorSurface` | the casting floor: plates of differing tone, bolts, worn lips, scorched rim, painted lanes |
+| `flagSurface`, `brickSurface` | the hall floor; the furnaces |
+| `plateSurface` | iron, steel, brass, cloth and leather, by colour, metalness and roughness |
+| `hotTexture` | ingots, mould rims and pools, billets: bright middle, dull skin, flakes of scale |
+| `crustTexture` | the flowing melt, and the cracks in slag |
+| `fireTexture`, `fanTexture`, `puffTexture`, `glowTexture` | furnace mouths, daylight, smoke, glows |
+
+## Sound
+
+All of it is oscillators and noise, through one limiter into `kit.audio.out`.
+
+- **Bed:** a furnace roar that breathes, and a low drone. Both open up as the speed rises, and stay under the menus.
+- **Music:** sixteen steps to a bar, four bars, in D. 96 beats a minute at 1.0x, up to 172. Hammer, bass and clack from the start; a tune from
+  step 1; hiss from 2; the tune in sixteenths from 3; a doubled hammer from 4; a high voice from 5. With two on the floor the bass warns.
+- **Effects:** a clang in each metal's own pitch; a whistle as each ingot falls; a pour that climbs with the chain. They come from the side they happen on, and heavy ones push the music down.
 
 ## Shapes
 
@@ -100,9 +129,10 @@ rim and the outline around the mould. The hall is round: rings, bolts and plates
 - **Closing ring** (`ingots.ts`): the outer band meets the size of the inner one when the ingot is at shield height.
 - **Slag mark** (`brokenBand`): the same closing ring in eight pieces, ash grey.
 - **Shock ring** (`Shocks.go`): a hit, a pour, a spill, a speed step or a new best. Rings wider than 2.2 are left out with reduced motion.
-- **Shield** (`smith.ts`): a warm sweep for a swing, a full turn in cold white for a ricochet; it hangs while it is out of use.
+- **Smith** (`smith.ts`): breathes, steps round as he turns, leans into a hit, slumps when the run is lost.
+- **Shield** (`smith.ts`): bright steel that holds a hit's colour for a moment; a warm sweep for a swing, a full turn in cold white for a ricochet; it hangs while it is out of use.
 - **Read-outs** (kit): objective with the score to beat; Score, Best, Chain, Speed; the Streak bonus meter; one short notice at a time.
-- **Mould** (`foundry.ts`): its rim brightens and its lane lights when faced, its pool flares on a pour, it knocks on a wrong ingot.
+- **Mould** (`foundry.ts`): its rim brightens and its lane lights when faced, its pool flares, steams and rises on a pour and sinks as it cools, it knocks on a wrong ingot.
 - **Floor count** (`Overlay`): three places, filled red.
 - **Points** (`Overlay.rise`): rise from the mould for 0.95 s; they stay still with reduced motion.
 
@@ -112,26 +142,28 @@ rim and the outline around the mould. The hall is round: rings, bolts and plates
 - Tune speed and timing in `rules.ts` only.
 - Place anything new on the canvas from `layout().free`.
 - Keep level names to about four letters: three of them must fit a 320 wide card.
+- Add still scenery through `Batch`, with a `ground` patch under it. Keep smoke and props off the casting floor.
 - Keep camera shake behind `kit.reducedMotion` (`View.knock`).
 
 ## Validation
 
-Run on 2026-12-30. "Real export" is the built `dist/`. "Test build" is the same source built with a switch that skips
-drawing between pictures, because WebGL here is drawn in software at a few frames a second.
+Run on 2026-12-29 in headless Chromium with software WebGL. "Real export" is the delivered `dist/`. "Test build" is the same source with the run
+exposed to the test, so that a script can play it. Both ran on a clock the test steps, with drawing skipped between pictures, except where it says natural.
 
 | Check | Result |
 | --- | --- |
-| `npm run build` (source check, then Vite) | passes, no findings, 14 files |
+| `npm run build` (source check, then Vite) | passes, no findings, 17 files |
 | `npx tsc --noEmit` | no errors |
-| Real export, 240 x 160, low quality | run played and ended, Play again started at 0 with the best kept beside the score, sound running, no console errors, no missing files |
-| Keyboard, in the test build | a scripted player poured ingots by swing and ricochet; the run ended when it stopped; Play again answered a key 15 ms after the click; the best was kept and beating it was announced |
-| Mouse, touch stick and buttons, simulated controller (test build) | each turns the smith; both actions act |
-| Levels (test build, 320 wide, reduced motion) | speeds start at 1.0, 1.25 and 1.5; left alone, the runs end after about 8, 6 and 6 s; no overflow |
-| Slag and streak (test build) | sixteen in a row cleared an ingot, then paid a bonus on a clear floor; a ricochet smashed slag; a swing into slag cost the chain and no ingot |
-| Pause and resume; phone turned sideways during a run (test build) | run held and carried on; no errors |
-| Pictures at 390 x 844, 844 x 390 and 1280 x 720, end screen at 320 x 568 | looked at: nothing overlaps or runs off |
+| Real export, 390 x 844, touch, reduced motion, Hard | run, pause, quality changed to low, medium and high while paused, turned sideways, resumed, lost; no console message, no missing file, no request beyond the export |
+| Real export, 844 x 390, low quality, natural clock | run played out and ended; nothing left on the canvas behind the end card |
+| Keyboard, mouse, touch, simulated controller (test build) | each scripted player poured 50 to 53 ingots in 70 s with ricochets and slag smashed or let fall, lost when it let go, and played again |
+| Sound, natural clock (test build) | never silent: level 0.07 at the start, 0.08 at step 3, 0.09 at step 8, 0.04 on the end screen; highest peak 0.57 of full scale |
+| Scene | 85,000 to 92,000 triangles and 180 to 200 draws a frame with shadows and bloom; 48,000 and 115 at low quality |
+| Script per frame, real export, drawing stubbed | 0.4 ms |
+| Pictures: title, play and end at 1280 x 720, 390 x 844 and 844 x 390; play at low quality | looked at: nothing overlaps the kit's pieces or is cut off |
+| Contrast of canvas text and marks against their outline colour | computed: 6.5 to 1 (floor count) up to 17.1 to 1 |
 
-Simulated players on `rules.ts` alone, 300 runs each, seconds as 10th percentile / median / 90th. They differ in timing error, time to
+Simulated players on `rules.ts` alone, from stage 2 (its rules and tuning are unchanged in stage 3), 300 runs each, seconds as 10th percentile / median / 90th. They differ in timing error, time to
 decide, wrong colours and swings at slag. These are models, not people.
 
 | Player | Easy | Hard | Max |
@@ -145,26 +177,30 @@ A good player's median run on Easy ends at 2.4x with the speed still rising. The
 
 ### Review probe
 
-`taste.mjs` on the test build with the 3D picture left undrawn (the page around it is the same): 14 of 16 checks pass at 320, 390 and 1440 wide. The two that fail
-are in the publisher's files: `share` (no favicon, description, `og:title` or `og:image` in `index.html`) and `chrome` (the kit's card has a border and a shadow).
+`taste.mjs` on the real export at 320, 390 and 1440 wide: 14 of 16 checks pass. The two that fail are in the publisher's files: `share` (no favicon,
+description, `og:title` or `og:image` in `index.html`) and `chrome` (the kit's card has a border and a shadow).
 
 ### Better Interface review
 
-| Domain | Finding and fix |
+The core principles of the six domains were read and applied to what the game draws and says. The kit's own cards, buttons and read-outs are the publisher's.
+
+| Domain | Coverage, finding and fix |
 | --- | --- |
-| Accessibility | Slag differs from metal by more than its grey: a broken ring and a tumbling lump (`src/game/metals.ts`, `brokenBand`). Wide light rings, flares and the ricochet's spin are off with reduced motion (`shock.ts`, `foundry.ts`, `smith.ts`). |
-| Layout | Longer level names ran 20px past the card at 320 wide: shortened (`src/game/rules.ts:52`). The taller card hid the jade mould at 390: the picture stands higher (`src/game/view.ts:86`). |
-| Writing | "Floor clear" on the meter read as a state: it is now "Streak bonus". A missed ricochet says why, "Off the ring" (`src/game/index.ts:134`). |
-| Typography | The canvas keeps its three sizes. No finding left. |
-| Colors | Pale slag looked like hot metal: darkened (`src/game/ingots.ts`). |
-| UI | A miss had no answer: the shield scrapes, and hangs after a missed ricochet. No finding left. |
+| Accessibility | Checked: every action by keyboard, mouse, touch and controller; metal told by shape as well as colour; reduced motion turns off shake, flares, wide rings and the turning daylight (`src/game/foundry.ts`, `flare` and `fans`). Not performed: screen reader, native zoom. |
+| Layout | Checked at the three sizes. The floor count and points stay inside `layout().free`. No finding. |
+| Writing | The briefing named the ricochet before a player had swung once; it now gives the situation, the move and how it ends (`src/game/index.ts`, `briefing`). The ricochet is explained in play. |
+| Typography | Checked: three canvas sizes in one family. No finding. |
+| Colors | Medium: jade and any ingot near the lamp bleached towards white; `vivid` (`src/game/metals.ts`) and a lamp without falloff (`src/game/foundry.ts`, `key`) keep the colour. Medium: fires stood behind the read-outs on a phone on its side; the top edge is darkened (`src/game/view.ts`, `LENS`). |
+| UI | Medium: a mirrored ingot far below a high one read as a second ingot; the mirror fades with height (`src/game/ingots.ts`, `seen`). Low: the swing's light washed out the floor at low quality; dimmed (`src/game/smith.ts`, `fan`). |
 
 ### Limitations
 
-- The frame rate was not measured on a real graphics card. No person, real phone or real controller has played this version.
+- No graphics card was available, so 30 frames a second at 1280 by 720 on a laptop was not measured. Software drawing on this machine gave about 5 at high quality at
+  1280 x 720, and 47 at 844 x 390 at low quality. The kit lowers the resolution when the rate stays low.
+- No person, real phone or real controller has played this version, and no one has listened to it: the sound was measured, not heard.
 - `index.html` is the publisher's file and was not edited, so a shared link has no picture or description, and its title is "Game" until the kit sets the name on load.
 - Letters in the kit's own read-outs are capitals with wide spacing, which the guide advises against; they are the publisher's.
 - Without a host page the kit keeps the best score until the page is reloaded; the host page stores it for longer. The save message was not tested against a real host.
-- The kit misses a touch shorter than one frame; the touch check held each button for 120 ms.
+- The kit misses a touch shorter than one frame.
 
-To install and rebuild, see `README.md`. `npx vite preview` serves the built `dist/`.
+To install, preview and rebuild, see `README.md`.

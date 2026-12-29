@@ -8,7 +8,8 @@
 //
 // This file joins the parts. The rules are in rules.ts, input to direction in aim.ts,
 // the hall in foundry.ts, the smith in smith.ts, the metal in ingots.ts and metals.ts,
-// sparks in sparks.ts, rings of light in shock.ts, the camera in view.ts, the HUD canvas in overlay.ts, sound in audio.ts.
+// the machines in machines.ts,
+// sparks in sparks.ts, smoke in smoke.ts, rings of light in shock.ts, the camera in view.ts, the HUD canvas in overlay.ts, sound in audio.ts.
 import * as THREE from 'three';
 import type { Game, GameDefinition, InputState, Kit, RunOptions } from '../platform/kit/types';
 import { Aim } from './aim';
@@ -17,11 +18,12 @@ import { buildFoundry } from './foundry';
 import { buildIngots } from './ingots';
 import { METALS, SLAG, atX, atZ } from './metals';
 import { Overlay } from './overlay';
-import { FLOOR_LIMIT, MOULD_RADIUS, MOULD_TOP, SHIFTS, SWEEP_AT, Run, pilot, type News, type RunEvents } from './rules';
+import { FLOOR_LIMIT, MOULD_RADIUS, MOULD_TOP, SHIFTS, STRIKE_HEIGHT, SWEEP_AT, Run, pilot, type News, type RunEvents } from './rules';
 import { Shocks } from './shock';
 import { buildSmith } from './smith';
+import { Smoke } from './smoke';
 import { Sparks } from './sparks';
-import { glowTexture } from './textures';
+import { glowTexture, puffTexture } from './textures';
 import { View } from './view';
 
 const BEST_KEY = 'best';
@@ -29,15 +31,18 @@ const LAST_LOOK = 1; // seconds between the third ingot on the floor and the end
 
 function setup(kit: Kit): Game {
   const scene = new THREE.Scene();
-  const foundry = buildFoundry(kit, scene);
+  // A blow of the trip hammer throws a few sparks at the edge of the hall.
+  const foundry = buildFoundry(kit, scene, (x, y, z) => sparks.burst(x, y, z, 7, 3, 0, 0, 1, 0.4, 0.08));
   const smith = buildSmith(kit, scene, foundry.plate);
-  const metal = buildIngots(kit, scene, foundry.plate, glowTexture(kit));
-  const sparks = new Sparks(kit.quality === 'low' ? 220 : 520);
+  const metal = buildIngots(kit, scene, foundry.plate, foundry.hot, foundry.crust, glowTexture(kit));
+  const sparks = new Sparks(700);
   scene.add(sparks.mesh);
+  const smoke = new Smoke(puffTexture(kit));
+  scene.add(smoke.mesh);
   const shocks = new Shocks(kit, scene);
   const view = new View(kit, scene);
   const overlay = new Overlay(kit, view);
-  const sound = createSound(kit);
+  const sound = createSound(kit, () => foundry.blow());
   const aim = new Aim();
 
   const savedBest = kit.store.get(BEST_KEY);
@@ -58,6 +63,7 @@ function setup(kit: Kit): Game {
 
   // What a run does to the picture. The title screen's demonstration has these and no sound or read-outs.
   const show: RunEvents = {
+    drop() { /* only heard */ },
     swing(side, power) { smith.swing(side, power); },
     whiff(power) {
       // The shield scrapes the plates, and after a missed ricochet hangs until it is ready again.
@@ -73,7 +79,7 @@ function setup(kit: Kit): Game {
       const ricochet = ingot.grade === 'ricochet';
       const strong = ricochet || ingot.grade === 'perfect';
       const ahead = METALS[ricochet ? ingot.bounce : ingot.mould].angle;
-      smith.strike(ingot.phi, ricochet);
+      smith.strike(ingot.phi, ricochet, m.r, m.g, m.b);
       sparks.burst(ingot.x, ingot.y, ingot.z, ricochet ? 72 : strong ? 46 : 26, ricochet ? 8 : strong ? 6.4 : 4.6, atX(ahead, 0.6), atZ(ahead, 0.6), m.r, m.g, m.b);
       shocks.go(ingot.x, 0.05, ingot.z, 0.5, strong ? 1.9 : 1.3, strong ? 0.36 : 0.26, strong ? 0.9 : 0.55, m.r, m.g, m.b);
       if (ricochet) shocks.go(0, 0.06, 0, 1, 6.6, 0.55, 0.5, m.r + 0.3, m.g + 0.3, m.b + 0.3);
@@ -92,6 +98,7 @@ function setup(kit: Kit): Game {
       const strong = ingot.grade === 'ricochet';
       foundry.flash(ingot.metal, true);
       sparks.burst(atX(m.angle, MOULD_RADIUS), MOULD_TOP + 0.1, atZ(m.angle, MOULD_RADIUS), strong ? 44 : 20, strong ? 5.4 : 3.6, 0, 0, m.r, m.g, m.b);
+      smoke.puff(atX(m.angle, MOULD_RADIUS), MOULD_TOP + 0.2, atZ(m.angle, MOULD_RADIUS), strong ? 5 : 3, m.r, m.g, m.b);
       shocks.go(atX(m.angle, MOULD_RADIUS), 0.05, atZ(m.angle, MOULD_RADIUS), 1.1, strong ? 2.2 : 1.8, 0.35, 0.7, m.r, m.g, m.b);
     },
     reject(ingot) { foundry.flash(ingot.mould, false); },
@@ -100,6 +107,7 @@ function setup(kit: Kit): Game {
       foundry.alarm();
       smith.flinch();
       view.knock(0.9);
+      smoke.puff(ingot.x, 0.2, ingot.z, 4, m.r, m.g, m.b);
       sparks.burst(ingot.x, 0.1, ingot.z, 30, 4, 0, 0, m.r, m.g, m.b);
       shocks.go(ingot.x, 0.05, ingot.z, 0.4, 2.1, 0.45, 0.9, 1, 0.12, 0.05);
     },
@@ -107,7 +115,7 @@ function setup(kit: Kit): Game {
     slag(ingot, points) {
       const smashed = points > 0;
       sparks.burst(ingot.x, ingot.y, ingot.z, smashed ? 50 : 24, smashed ? 6.5 : 3, 0, 0, SLAG.r, SLAG.g, SLAG.b);
-      if (smashed) smith.strike(ingot.phi, true); else { smith.flinch(); smith.stagger(0.4); }
+      if (smashed) smith.strike(ingot.phi, true, SLAG.r, SLAG.g, SLAG.b); else { smith.flinch(); smith.stagger(0.4); }
       view.knock(smashed ? 0.4 : 0.6);
       shocks.go(ingot.x, 0.05, ingot.z, 0.4, 1.8, 0.35, 0.7, SLAG.r, SLAG.g, SLAG.b);
     },
@@ -127,6 +135,7 @@ function setup(kit: Kit): Game {
   const rise = (text: string, css: string, x: number, z: number, big: boolean): void => overlay.rise(text, css, x, 1.5, z, big);
 
   const play: RunEvents = {
+    drop(ingot) { sound.drop((ingot.y - STRIKE_HEIGHT) / ingot.speed, ingot.slag, ingot.x); },
     swing(side, power) { show.swing(side, power); sound.swing(); },
     whiff(power) {
       show.whiff(power);
@@ -136,14 +145,14 @@ function setup(kit: Kit): Game {
     strike(ingot) {
       show.strike(ingot);
       const note = METALS[ingot.metal].note;
-      if (ingot.grade === 'ricochet') { taught = true; hold = 0.08; sound.ricochet(note); return; }
-      sound.strike(note, ingot.grade === 'perfect');
+      if (ingot.grade === 'ricochet') { taught = true; hold = 0.08; sound.ricochet(note, ingot.x); return; }
+      sound.strike(note, ingot.grade === 'perfect', ingot.x);
       if (ingot.grade === 'perfect') hold = 0.045;
     },
-    bounce(ingot) { show.bounce(ingot); sound.bounce(METALS[ingot.metal].note); },
+    bounce(ingot) { show.bounce(ingot); sound.bounce(METALS[ingot.metal].note, ingot.x); },
     pour(ingot, points) {
       show.pour(ingot, points);
-      sound.pour(METALS[ingot.metal].note, run.chain);
+      sound.pour(METALS[ingot.metal].note, run.chain, ingot.x);
       if (points === 0) return; // it came off the floor
       const m = METALS[ingot.metal];
       const word = ingot.grade === 'ricochet' ? 'Ricochet ' : ingot.paired ? 'Double ' : ingot.grade === 'perfect' ? 'Perfect ' : '';
@@ -151,25 +160,25 @@ function setup(kit: Kit): Game {
     },
     reject(ingot) {
       show.reject(ingot);
-      sound.reject();
+      sound.reject(ingot.x);
       kit.hud.say(`${METALS[ingot.metal].name} does not fit the ${METALS[ingot.mould].name.toLowerCase()} mould`, 1.8);
     },
     spill(ingot) {
       show.spill(ingot);
       overlay.spill();
-      sound.spill(run.onFloor);
+      sound.spill(run.onFloor, ingot.x);
       if (run.over) { ending = LAST_LOOK; sound.over(); }
       else if (run.onFloor === FLOOR_LIMIT - 1) kit.hud.say('One more on the floor ends the run', 2.4);
     },
     fade(ingot) { show.fade(ingot); },
     slag(ingot, points) {
       show.slag(ingot, points);
-      sound.slag(points > 0);
+      sound.slag(points > 0, ingot.x);
       if (points > 0) { hold = 0.05; rise(`Smashed +${points}`, SLAG.css, ingot.x, ingot.z, true); return; }
       rise('Chain lost', '#ff9a86', ingot.x, ingot.z, true);
       kit.hud.say('That was slag. Let it fall, or ricochet it', 2.4);
     },
-    crumble(ingot) { show.crumble(ingot); sound.crumble(); },
+    crumble(ingot) { show.crumble(ingot); sound.crumble(ingot.x); },
     sweep(ingot, points) {
       show.sweep(ingot, points);
       sound.sweep();
@@ -203,6 +212,7 @@ function setup(kit: Kit): Game {
   /** Moves everything that is not a rule. */
   const animate = (dt: number, shown: Run, facing: number, heat: number, menu: boolean): void => {
     clock += dt;
+    sparks.limit = kit.quality === 'low' ? 220 : kit.quality === 'medium' ? 450 : 700;
     foundry.update(dt, facing, heat);
     smith.update(dt, aim.angle, shown.over);
     metal.update(shown.ingots, clock);
@@ -214,6 +224,7 @@ function setup(kit: Kit): Game {
       sparks.burst(ingot.x, ingot.y, ingot.z, 2, 1.2, 0, 0, m.r, m.g, m.b);
     }
     shocks.update(dt);
+    smoke.update(dt, view.camera, kit.quality === 'low' ? 0.35 : 0.7 + heat * 0.3);
     sparks.update(dt, view.camera, heat);
   };
 
@@ -232,6 +243,8 @@ function setup(kit: Kit): Game {
       smith.reset();
       sparks.clear();
       shocks.clear();
+      smoke.clear();
+      foundry.clear();
       overlay.clear();
       sound.start();
       kit.hud.objective(best > 0 ? `Match the colour. Beat ${best}` : 'Match the colour');
@@ -254,7 +267,7 @@ function setup(kit: Kit): Game {
       readouts();
       animate(dt, run, run.over ? -1 : aim.mould, run.progress, false);
       overlay.draw(dt, run.onFloor);
-      sound.update(dt, !run.over, run.heat);
+      sound.update({ playing: !run.over, heat: run.heat, level: run.level, danger: run.onFloor === FLOOR_LIMIT - 1 });
       if (!run.over || ended) return;
       ending -= dt;
       if (ending > 0) return;
@@ -276,7 +289,7 @@ function setup(kit: Kit): Game {
       });
     },
     idle(dt) {
-      sound.update(dt, false, 1);
+      sound.update({ playing: false, heat: 1, level: 0, danger: false });
       // The end screen keeps the floor as the run left it. The title shows the game being played.
       if (ended) { run.cool(dt); animate(dt, run, -1, run.progress, true); return; }
       if (demo.time > 40) demo = new Run(show, Math.random);
@@ -318,7 +331,7 @@ function setup(kit: Kit): Game {
 export const gameDefinition: GameDefinition = {
   title: 'Ricochet Foundry',
   tagline: 'Bat hot metal into its mould',
-  briefing: 'Face the mould of the same colour as the ingot and swing as the ring closes. Ricochet pays triple but must be exact. Three on the floor ends the run.',
+  briefing: 'Hold the casting floor with your shield. Face the mould that matches the ingot and swing as its ring closes. Three on the floor ends the run.',
   theme: { accent: '#ff9d3f', ink: '#f6ece1', surface: '#140d0a' },
   actions: { primary: 'Swing', secondary: 'Ricochet' },
   options: [{ id: 'difficulty', label: 'Level', choices: SHIFTS.map((shift) => ({ id: shift.id, label: shift.name })) }],
