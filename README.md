@@ -33,7 +33,7 @@ npx vite preview
 `npm run dev` serves the source while you work on it. `npm run build` rebuilds the site into `dist/`, and `npx vite preview`
 serves that build. `dist/` uses relative addresses, so any static host can serve it from any folder.
 
-Last checked on 2026-12-29: `npm run build` and `npx tsc --noEmit` pass. The play checks, their results and what was not checked
+Last checked on 2026-12-30: `npm run build` and `npx tsc --noEmit` pass. The play checks, their results and what was not checked
 are under "Validation" in DESIGN.md.
 
 `npm run build` first reads `src/game` the way the publisher will (`scan/check.mjs`) and

@@ -24,7 +24,9 @@ export class Overlay {
     canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
   }
 
+  /** A new line at a spot takes the place of the last one there, or the two could not be read. */
   rise(text: string, css: string, x: number, y: number, z: number, big: boolean): void {
+    this.notes = this.notes.filter((note) => note.x !== x || note.z !== z);
     this.notes.push({ text, css, x, y, z, age: 0, big });
     if (this.notes.length > 8) this.notes.shift();
   }

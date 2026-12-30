@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
 import { METALS, SLAG, brokenBand, flatBand, lump, outline, vivid } from './metals';
-import { STRIKE_HEIGHT, type Ingot } from './rules';
+import { STRIKE_HEIGHT, onRing, type Ingot } from './rules';
 import type { Surface } from './textures';
 
 const POOL = 24;
@@ -28,10 +28,12 @@ export function buildIngots(kit: Kit, scene: THREE.Scene, plate: Surface, hotMap
     return geometry.rotateX(-Math.PI / 2);
   });
   const rings = METALS.map((_, i) => flatBand(i, 0.62, 0.86));
-  const spots = METALS.map((_, i) => flatBand(i, 0.62, 0.68));
+  const spots = METALS.map((_, i) => flatBand(i, 0.62, 0.8));
+  const cues = METALS.map((_, i) => flatBand(i, 0.62, 0.4)); // lit while a ricochet connects
   const slagBar = lump(SIZE);
   const slagRing = brokenBand(0.62, 0.8);
-  const slagSpot = brokenBand(0.62, 0.62);
+  const slagSpot = brokenBand(0.62, 0.76);
+  const slagCue = brokenBand(0.62, 0.36);
   const beam = new THREE.PlaneGeometry(0.05, 1).translate(0, 0.5, 0);
   const pad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const flat = (map: THREE.Texture | null): THREE.MeshBasicMaterial =>
@@ -123,10 +125,13 @@ export function buildIngots(kit: Kit, scene: THREE.Scene, plate: Surface, hotMap
           slot.ring.scale.set(closing, 1, closing);
           slot.ring.material.color.setRGB(metal.r, metal.g, metal.b);
           slot.ring.material.opacity = (0.12 + near * near * 0.88) * past;
-          slot.spot.geometry = ingot.slag ? slagSpot : spots[ingot.metal];
+          // The inner mark goes thick and bright for exactly as long as a ricochet connects, then almost out.
+          const now = onRing(ingot);
+          slot.spot.geometry = ingot.slag ? (now ? slagCue : slagSpot) : now ? cues[ingot.metal] : spots[ingot.metal];
           slot.spot.position.set(ingot.x, 0.025, ingot.z);
-          slot.spot.material.color.setRGB(metal.r, metal.g, metal.b);
-          slot.spot.material.opacity = 0.35 + near * near * 0.65;
+          const held = now ? vivid(metal) : 1; // or a wide mark in green or grey would bleach
+          slot.spot.material.color.setRGB(metal.r * held, metal.g * held, metal.b * held);
+          slot.spot.material.opacity = now ? 1 : ingot.y > STRIKE_HEIGHT ? 0.3 + near * near * 0.25 : 0.15;
           slot.line.position.set(ingot.x, 0.02, ingot.z);
           slot.line.scale.set(1, Math.max(0.01, ingot.y), 1);
           slot.line.material.color.setRGB(metal.r, metal.g, metal.b);

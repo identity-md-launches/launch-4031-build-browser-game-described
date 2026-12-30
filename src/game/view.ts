@@ -148,14 +148,24 @@ export class View {
     return { left, top, right, bottom };
   }
 
+  /** Gives back the graphics memory of the last quality. The composer frees only its own two targets. */
+  private release(): void {
+    if (!this.composer) return;
+    for (const pass of this.composer.passes) pass.dispose();
+    this.composer.dispose();
+    this.composer = null;
+    this.composed = '';
+  }
+
   render(renderer: THREE.WebGLRenderer): void {
+    if (this.made !== this.kit.quality) this.release();
     if (this.kit.quality === 'low') { renderer.render(this.scene, this.camera); return; }
     renderer.getDrawingBufferSize(this.size);
-    if (this.composer && this.made !== this.kit.quality) { this.composer.dispose(); this.composer = null; this.composed = ''; }
     if (!this.composer) {
       this.made = this.kit.quality;
       const target = new THREE.WebGLRenderTarget(this.size.x, this.size.y, { type: THREE.HalfFloatType, samples: this.kit.quality === 'high' ? 4 : 0 });
       this.composer = new EffectComposer(renderer, target);
+      this.composer.setPixelRatio(1); // sizes here are already in the drawing buffer's pixels
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(this.size.x / 2, this.size.y / 2), 0.5, 0.6, 0.92));
       this.composer.addPass(new ShaderPass(LENS));

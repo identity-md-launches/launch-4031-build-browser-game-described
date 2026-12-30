@@ -18,7 +18,7 @@ import { buildFoundry } from './foundry';
 import { buildIngots } from './ingots';
 import { METALS, SLAG, atX, atZ } from './metals';
 import { Overlay } from './overlay';
-import { FLOOR_LIMIT, MOULD_RADIUS, MOULD_TOP, SHIFTS, STRIKE_HEIGHT, SWEEP_AT, Run, pilot, type News, type RunEvents } from './rules';
+import { FLOOR_LIMIT, MOULD_RADIUS, MOULD_TOP, SHIFTS, STRIKE_HEIGHT, SWEEP_AT, Run, pilot, type Ingot, type News, type RunEvents } from './rules';
 import { Shocks } from './shock';
 import { buildSmith } from './smith';
 import { Smoke } from './smoke';
@@ -26,8 +26,11 @@ import { Sparks } from './sparks';
 import { glowTexture, puffTexture } from './textures';
 import { View } from './view';
 
-const BEST_KEY = 'best';
+const SLAG_HINT = 'Grey slag jams Swing. Let it fall or time a Ricochet.';
 const LAST_LOOK = 1; // seconds between the third ingot on the floor and the end screen
+
+/** Points that reach one mould in the same moment. */
+interface Award { points: number; count: number; grade: Ingot['grade'] }
 
 function setup(kit: Kit): Game {
   const scene = new THREE.Scene();
@@ -45,8 +48,13 @@ function setup(kit: Kit): Game {
   const sound = createSound(kit, () => foundry.blow());
   const aim = new Aim();
 
-  const savedBest = kit.store.get(BEST_KEY);
-  let best = typeof savedBest === 'number' ? savedBest : 0;
+  // Each level pays differently, so each has its own score to beat.
+  const bests = new Map<string, number>();
+  for (const { id } of SHIFTS) {
+    const saved = kit.store.get(`best-${id}`);
+    if (typeof saved === 'number') bests.set(id, saved);
+  }
+  let best = 0; // on the level being played
   let clock = 0;
   let hold = 0;
   let ending = 0;
@@ -56,7 +64,7 @@ function setup(kit: Kit): Game {
 
   const NEWS: Record<News, string> = {
     pairs: 'Faster, and in pairs',
-    slag: 'Faster. Never swing at grey slag: let it fall',
+    slag: SLAG_HINT,
     threes: 'Faster, and in threes',
     faster: 'Faster',
   };
@@ -134,6 +142,19 @@ function setup(kit: Kit): Game {
   /** Points that rise from a spot on the floor. */
   const rise = (text: string, css: string, x: number, z: number, big: boolean): void => overlay.rise(text, css, x, 1.5, z, big);
 
+  const awards = new Map<number, Award>();
+
+  /** One line for each mould that was fed this step: a pair reads as the one double swing it was. */
+  const showAwards = (): void => {
+    for (const [metal, { points, count, grade }] of awards) {
+      const m = METALS[metal];
+      const ricochet = grade === 'ricochet';
+      const word = count > 1 ? (ricochet ? 'Double ricochet ' : 'Double ') : ricochet ? 'Ricochet ' : grade === 'perfect' ? 'Perfect ' : '';
+      rise(`${word}+${points}`, m.css, atX(m.angle, MOULD_RADIUS), atZ(m.angle, MOULD_RADIUS), count > 1 || ricochet || grade === 'perfect');
+    }
+    awards.clear();
+  };
+
   const play: RunEvents = {
     drop(ingot) { sound.drop((ingot.y - STRIKE_HEIGHT) / ingot.speed, ingot.slag, ingot.x); },
     swing(side, power) { show.swing(side, power); sound.swing(); },
@@ -154,9 +175,8 @@ function setup(kit: Kit): Game {
       show.pour(ingot, points);
       sound.pour(METALS[ingot.metal].note, run.chain, ingot.x);
       if (points === 0) return; // it came off the floor
-      const m = METALS[ingot.metal];
-      const word = ingot.grade === 'ricochet' ? 'Ricochet ' : ingot.paired ? 'Double ' : ingot.grade === 'perfect' ? 'Perfect ' : '';
-      rise(`${word}+${points}`, m.css, atX(m.angle, MOULD_RADIUS) + (ingot.paired && ingot.seed < 0.5 ? 0.5 : 0), atZ(m.angle, MOULD_RADIUS), ingot.grade === 'perfect' || ingot.grade === 'ricochet');
+      const award = awards.get(ingot.metal);
+      if (award) { award.points += points; award.count += 1; } else awards.set(ingot.metal, { points, count: 1, grade: ingot.grade });
     },
     reject(ingot) {
       show.reject(ingot);
@@ -176,14 +196,14 @@ function setup(kit: Kit): Game {
       sound.slag(points > 0, ingot.x);
       if (points > 0) { hold = 0.05; rise(`Smashed +${points}`, SLAG.css, ingot.x, ingot.z, true); return; }
       rise('Chain lost', '#ff9a86', ingot.x, ingot.z, true);
-      kit.hud.say('That was slag. Let it fall, or ricochet it', 2.4);
+      kit.hud.say(SLAG_HINT, 2.4);
     },
     crumble(ingot) { show.crumble(ingot); sound.crumble(ingot.x); },
     sweep(ingot, points) {
       show.sweep(ingot, points);
       sound.sweep();
       if (ingot) { overlay.sweep(); kit.hud.say(`${SWEEP_AT} in a row: one off the floor`, 2.2); return; }
-      rise(`Clean floor +${points}`, '#ffe7b0', 0, 0, true);
+      rise(`Clean floor +${points}`, '#ffe7b0', 0, 1.5, true); // below the points beside it
     },
     step(news) {
       show.step(news);
@@ -194,12 +214,20 @@ function setup(kit: Kit): Game {
       sound.chain(multiplier); // the counter shows it, clear of the shield
       if (taught) return;
       taught = true;
-      kit.hud.say('Ricochet when the ring is shut: triple points. Miss, and it drops', 4);
+      kit.hud.say('Ricochet while the inner ring is bright: triple points. Miss, and it drops', 4);
     },
   };
 
   let run = new Run(play, Math.random);
   let demo = new Run(show, Math.random);
+
+  /** Keeps the run's score if it is the level's best, however the run was left. */
+  const bank = (): void => {
+    if (run.score <= best) return;
+    best = run.score;
+    bests.set(run.shift.id, best);
+    kit.store.set(`best-${run.shift.id}`, best);
+  };
 
   const readouts = (): void => {
     kit.hud.counter('score', 'Score', String(run.score));
@@ -234,7 +262,9 @@ function setup(kit: Kit): Game {
     scene,
     camera: view.camera,
     start(options: RunOptions) {
+      bank(); // the pause screen restarts a run without ending it
       run = new Run(play, Math.random, SHIFTS.find((shift) => shift.id === options.difficulty) ?? SHIFTS[0]);
+      best = bests.get(run.shift.id) ?? 0;
       beaten = false;
       ending = 0;
       hold = 0;
@@ -246,9 +276,10 @@ function setup(kit: Kit): Game {
       smoke.clear();
       foundry.clear();
       overlay.clear();
+      awards.clear();
       sound.start();
       kit.hud.objective(best > 0 ? `Match the colour. Beat ${best}` : 'Match the colour');
-      kit.hud.say(run.shift.slagFrom === 0 ? 'Swing as the ring closes. Let grey slag fall' : 'Face the mould of the same colour. Swing as the ring closes', 5);
+      kit.hud.say(run.shift.slagFrom === 0 ? SLAG_HINT : 'Face the mould of the same colour. Swing as the ring closes', 5);
       readouts();
     },
     update(dt, input: InputState) {
@@ -257,10 +288,11 @@ function setup(kit: Kit): Game {
       const step = hold > 0 ? dt * 0.25 : dt;
       hold = Math.max(0, hold - dt);
       run.update(step, aim.mould, input.pressed('primary'), input.pressed('secondary'));
+      showAwards();
       if (!beaten && best > 0 && run.score > best) {
         beaten = true;
         kit.hud.objective('New best. Keep it going');
-        kit.hud.say('New best', 2);
+        kit.hud.say(`New best on ${run.shift.name}`, 2);
         shocks.go(0, 0.05, 0, 0.8, 6.8, 0.9, 0.8, 1, 0.8, 0.4);
         sound.best();
       }
@@ -273,7 +305,7 @@ function setup(kit: Kit): Game {
       if (ending > 0) return;
       ended = true;
       overlay.clear();
-      if (run.score > best) { best = run.score; kit.store.set(BEST_KEY, best); }
+      bank();
       kit.end({
         won: false,
         title: 'Three on the floor',
@@ -284,11 +316,12 @@ function setup(kit: Kit): Game {
           { label: 'Perfect swings', value: String(run.perfects) },
           { label: 'Ricochets', value: String(run.ricochets + run.smashed) },
           { label: 'Longest chain', value: String(run.bestChain) },
-          { label: `${run.shift.name}, top speed`, value: `${run.heat.toFixed(1)}x` },
+          { label: `Best on ${run.shift.name}`, value: String(best) },
         ],
       });
     },
     idle(dt) {
+      bank(); // back to the title from the pause screen
       sound.update({ playing: false, heat: 1, level: 0, danger: false });
       // The end screen keeps the floor as the run left it. The title shows the game being played.
       if (ended) { run.cool(dt); animate(dt, run, -1, run.progress, true); return; }

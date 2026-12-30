@@ -23,13 +23,14 @@ const CLEAN = 0.13;
 
 // The ricochet: a second swing that pays far more and forgives far less.
 const RICOCHET_ACTIVE = 0.04;
-const RICOCHET_WINDOW = 0.095; // seconds either side of the ring closing, and nothing outside it
+const RICOCHET_WINDOW = 0.095; // seconds either side of the ring closing at 1.0x, and nothing outside it
+const RICOCHET_TIGHTENS = 0.2; // the window shrinks with this power of the speed
 const RICOCHET_RECOVER = 0.5; // after a miss, which is long enough to lose the ingot it was meant for
 const RICOCHET_BASE = 75;
 
 // Slag falls slower than metal and belongs in no mould. Left alone it does no harm.
 const SLAG_PACE = 0.72;
-const SLAG_WINDOW = 0.13; // seconds either side of shield height in which a swing runs into it
+const SLAG_WINDOW = 0.13; // seconds either side of shield height in which a swing, or a mistimed ricochet, runs into it
 const SLAG_REACH = 1.2;
 const SLAG_CLEAR = 0.33; // the least time between slag and an ingot met in the same direction
 const SLAG_BASE = 40;
@@ -70,6 +71,8 @@ export interface Ingot {
   phi: number;
   x: number; y: number; z: number;
   speed: number;
+  /** Seconds either side of its ring closing in which a ricochet connects. */
+  window: number;
   /** Flight: from, to, how far along, how long, how high. */
   fx: number; fy: number; fz: number;
   tx: number; ty: number; tz: number;
@@ -88,6 +91,10 @@ export interface Ingot {
   seed: number;
 }
 
+/** Whether a ricochet would connect with this one now. The rules and the mark on the floor both ask here. */
+export const onRing = (ingot: Ingot): boolean =>
+  ingot.phase === 'fall' && Math.abs(ingot.y - STRIKE_HEIGHT) <= ingot.speed * ingot.window;
+
 export interface RunEvents {
   /** An ingot or slag starts to fall. */
   drop(ingot: Ingot): void;
@@ -101,7 +108,7 @@ export interface RunEvents {
   fade(ingot: Ingot): void;
   /** A ricochet off the rim of a mould it does not belong in. */
   bounce(ingot: Ingot): void;
-  /** The shield met slag: smashed by a ricochet for points, or run into by a swing. */
+  /** The shield met slag: smashed by a ricochet for points, or run into by a swing or a mistimed ricochet. */
   slag(ingot: Ingot, points: number): void;
   /** Slag came to pieces on the floor, which costs nothing. */
   crumble(ingot: Ingot): void;
@@ -241,7 +248,7 @@ export class Run {
     // Off to one side of its mould, so where it falls does not give the mould away.
     const phi = METALS[metal].angle + side * (0.42 + this.random() * 0.62);
     return {
-      slag: false, metal, phase: 'wait', delay, phi, speed,
+      slag: false, metal, phase: 'wait', delay, phi, speed, window: RICOCHET_WINDOW / Math.pow(this.heat, RICOCHET_TIGHTENS),
       x: atX(phi, STRIKE_RADIUS), y: SPAWN_HEIGHT, z: atZ(phi, STRIKE_RADIUS),
       fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, along: 0, lasts: 1, arc: 0,
       mould: -1, bounce: -1, swept: false, grade: 'rough', paired: false, rested: 0, seed: this.random(),
@@ -381,28 +388,33 @@ export class Run {
     if (this.swinging) this.ricochet(facing); else this.meet(facing);
     this.swingFor -= dt;
     if (this.landed) { this.swingFor = 0; this.busy = Math.max(this.busy, SWING_AGAIN); }
-    else if (this.swingFor <= 0) {
+    else if (this.swingFor <= 0 && !(this.swinging && this.jam(facing))) {
       this.busy = this.swinging ? RICOCHET_RECOVER - RICOCHET_ACTIVE : SWING_RECOVER - SWING_ACTIVE;
       this.events.whiff(this.swinging);
     }
   }
 
-  private lumps(facing: number, window: number): Ingot[] {
+  private lumps(facing: number): Ingot[] {
     return this.ingots.filter((ingot) => ingot.slag && ingot.phase === 'fall'
-      && Math.abs(ingot.y - STRIKE_HEIGHT) <= ingot.speed * window
+      && Math.abs(ingot.y - STRIKE_HEIGHT) <= ingot.speed * SLAG_WINDOW
       && Math.abs(turn(METALS[facing].angle, ingot.phi)) <= SLAG_REACH);
   }
 
-  /** The shield meets one ingot, and every other of the same colour within reach. Slag in the way stops it dead. */
+  /** Slag in the way stops the shield dead. False when there is none. */
+  private jam(facing: number): boolean {
+    const lumps = this.lumps(facing);
+    if (lumps.length === 0) return false;
+    this.landed = true;
+    this.swingFor = 0;
+    this.busy = JARRED;
+    this.unlink();
+    for (const lump of lumps) { lump.phase = 'gone'; this.events.slag(lump, 0); }
+    return true;
+  }
+
+  /** The shield meets one ingot, and every other of the same colour within reach. */
   private meet(facing: number): void {
-    const lumps = this.lumps(facing, SLAG_WINDOW);
-    if (lumps.length > 0) {
-      this.landed = true;
-      this.busy = JARRED;
-      this.unlink();
-      for (const lump of lumps) { lump.phase = 'gone'; this.events.slag(lump, 0); }
-      return;
-    }
+    if (this.jam(facing)) return;
     const reach = this.ingots.filter((ingot) => {
       if (ingot.phase !== 'fall' || ingot.slag) return false;
       const half = Math.max(0.8, ingot.speed * 0.115);
@@ -418,17 +430,19 @@ export class Run {
     }
   }
 
-  /** Only on the closed ring. The metal goes across the hall, off the far rim, and home. Slag breaks under it. */
+  /** Only on the closed ring. The metal goes across the hall, off the far rim, and home. Slag breaks under it, but jams one that is a little off. */
   private ricochet(facing: number): void {
-    for (const lump of this.lumps(facing, RICOCHET_WINDOW)) {
+    // Too late for the ring. Too early is settled when the swing is over, as slag may still come on to it.
+    if (this.lumps(facing).some((lump) => lump.y < STRIKE_HEIGHT && !onRing(lump)) && this.jam(facing)) return;
+    for (const lump of this.lumps(facing)) {
+      if (!onRing(lump)) continue;
       this.landed = true;
       lump.phase = 'gone';
       this.smashed += 1;
       this.events.slag(lump, this.earn(SLAG_BASE));
       this.link(1);
     }
-    const reach = this.ingots.filter((ingot) => ingot.phase === 'fall' && !ingot.slag
-      && Math.abs(ingot.y - STRIKE_HEIGHT) <= ingot.speed * RICOCHET_WINDOW
+    const reach = this.ingots.filter((ingot) => !ingot.slag && onRing(ingot)
       && Math.abs(turn(METALS[facing].angle, ingot.phi)) <= REACH);
     for (const ingot of this.sameMetal(reach, facing)) {
       ingot.grade = 'ricochet';

@@ -37,10 +37,12 @@ read-outs. The game owns everything in `src/game`:
 - **Steps on Easy:** single ingots, then pairs (12 s), slag (24 s), threes (36 s), then speed alone.
 - **Swing** (primary): 10 points rough, 15 clean (within 0.13 s), 25 perfect (within 0.06 s), 10 more each when two of one colour
   are struck together.
-- **Ricochet** (secondary), the risk: 75 points and two links of the chain, but only within 0.095 s of the ring closing. A miss puts
+- **Ricochet** (secondary), the risk: 75 points and two links of the chain, but only within 0.095 s of the ring closing. That window
+  shrinks with the speed to the power 0.2 (0.083 s at 2x), so the bold move stays the harder one. A miss puts
   the shield out of use for 0.5 s, long enough to lose the ingot. A hit goes across the hall, off the far rim and home.
 - **Slag**, the second target: grey, falls at 0.72 of the speed, fits no mould. Left alone it crumbles and costs nothing.
-  A swing that meets it loses the chain and jams the shield for 0.45 s. A ricochet smashes it for 40. It comes 0.33 s
+  A swing that meets it loses the chain and jams the shield for 0.45 s. A ricochet in its window smashes it for 40; one that misses the window
+  with slag within 0.13 s of the shield jams as a swing does. It comes 0.33 s
   before or after an ingot in the same direction, or at the same moment behind the smith, so a clean way through always exists.
 - **Chain:** one step for every 4 in a row, up to x8. A spill or slag resets it.
 - **Streak bonus:** 16 in a row takes one ingot off the floor, or pays 200 x chain when the floor is clear.
@@ -52,8 +54,9 @@ read-outs. The game owns everything in `src/game`:
 | Hard | 1.25x | +0.12 | 0, 1, 2 | x1.5 |
 | Max | 1.5x | +0.15 | 0, 0, 1 | x2 |
 
-One best score covers all three levels, as on the kit's own end screen; the points factor makes them comparable.
-It is written with `kit.store` when a run ends.
+Each level keeps its own best score (`best-easy`, `best-hard`, `best-max`), since each pays differently. It is the score to beat during play and the
+`Best on ...` line of the end card, and is written with `kit.store` when a run ends, is restarted or is left for the title (`bank` in `index.ts`).
+The large "Best" on the end card is the kit's own: the highest of all levels, from finished runs only.
 
 ## Colors
 
@@ -95,7 +98,7 @@ The floor count sits under the objective. Everything on the canvas is clipped to
 - **Shadow on the ground:** everything that stands also has a soft dark patch under it, which is what remains at low quality, where the kit turns shadows off.
 - **Reflection:** the floor is slightly clear and hot metal is drawn a second time below it, fading out by 3.4 above the floor. Every lit surface reflects `hallReflections`.
 - **Air:** haze starts behind the platform; smoke and embers rise from the melt; daylight falls through turning roof fans.
-- **After the picture** (`view.ts`): bloom, then corners and the top edge darkened so the read-outs stand clear of the fires. All of it is skipped at low quality.
+- **After the picture** (`view.ts`): drawn at the drawing buffer's own size, and given back to the graphics card when the quality changes; bloom, then corners and the top edge darkened so the read-outs stand clear of the fires. All of it is skipped at low quality.
 
 ## Materials
 
@@ -126,7 +129,8 @@ rim and the outline around the mould. The hall is round: rings, bolts and plates
 
 ## Components
 
-- **Closing ring** (`ingots.ts`): the outer band meets the size of the inner one when the ingot is at shield height.
+- **Closing ring** (`ingots.ts`): the outer band meets the size of the inner one when the ingot is at shield height. The inner mark is a thin line that
+  turns thick and full for exactly as long as a ricochet connects (`onRing` in `rules.ts`, which the rules ask too), then almost goes out.
 - **Slag mark** (`brokenBand`): the same closing ring in eight pieces, ash grey.
 - **Shock ring** (`Shocks.go`): a hit, a pour, a spill, a speed step or a new best. Rings wider than 2.2 are left out with reduced motion.
 - **Smith** (`smith.ts`): breathes, steps round as he turns, leans into a hit, slumps when the run is lost.
@@ -134,7 +138,8 @@ rim and the outline around the mould. The hall is round: rings, bolts and plates
 - **Read-outs** (kit): objective with the score to beat; Score, Best, Chain, Speed; the Streak bonus meter; one short notice at a time.
 - **Mould** (`foundry.ts`): its rim brightens and its lane lights when faced, its pool flares, steams and rises on a pour and sinks as it cools, it knocks on a wrong ingot.
 - **Floor count** (`Overlay`): three places, filled red.
-- **Points** (`Overlay.rise`): rise from the mould for 0.95 s; they stay still with reduced motion.
+- **Points** (`Overlay.rise`): rise from the mould for 0.95 s; they stay still with reduced motion. Ingots that reach a mould together share one line
+  ("Double +175"), and a new line takes the place of the last at the same spot.
 
 ## Do's and Don'ts
 
@@ -143,17 +148,26 @@ rim and the outline around the mould. The hall is round: rings, bolts and plates
 - Place anything new on the canvas from `layout().free`.
 - Keep level names to about four letters: three of them must fit a 320 wide card.
 - Add still scenery through `Batch`, with a `ground` patch under it. Keep smoke and props off the casting floor.
-- Keep camera shake behind `kit.reducedMotion` (`View.knock`).
+- Keep camera shake behind `kit.reducedMotion` (`View.knock`). The cart and the flywheels stand still with it too; what is timed for play goes on.
 
 ## Validation
 
-Run on 2026-12-29 in headless Chromium with software WebGL. "Real export" is the delivered `dist/`. "Test build" is the same source with the run
+Run on 2026-12-29, and again on 2026-12-30 for the rows that say "revision", in headless Chromium with software WebGL. "Real export" is the delivered `dist/`. "Test build" is the same source with the run
 exposed to the test, so that a script can play it. Both ran on a clock the test steps, with drawing skipped between pictures, except where it says natural.
 
 | Check | Result |
 | --- | --- |
-| `npm run build` (source check, then Vite) | passes, no findings, 17 files |
-| `npx tsc --noEmit` | no errors |
+| `npm run build` (source check, then Vite), revision | passes, no findings, 17 files |
+| `npx tsc --noEmit`, revision | no errors |
+| Targets of the bloom, revision, screen ratio 2 | same as the drawing buffer: 780 x 1688, 1688 x 780 and 1686 x 948 (they were 1560 x 3376, 3376 x 1560 and 2221 x 1249), also after a resize |
+| Quality High, Low, Medium, High, revision | each change frees both composer targets and all 11 of the bloom; 19 textures held at low, 32 at high (it was 54) |
+| Four inputs, revision (test build, 1280 x 720; touch at 390 x 844) | keyboard, mouse, touch and simulated controller each poured 50 to 56 ingots in 68 s with 12 to 20 ricochets, lost when they let go, and played again with their score to beat |
+| Real export, touch, 390 x 844 and 844 x 390, low quality, revision | run, pause, restart, lost; no request beyond the export; the one console message is three's note that `PCFSoftShadowMap`, which the kit asks for, is gone |
+| Ricochet window against its mark, revision, every 20 ms from -140 to 140 | the mark is lit only inside the window. Early, a press about 40 ms before it lights still connects; late, one on its last frame may miss |
+| Pairs, revision, 390 x 844, 58 s of the same drops | one line for each pair, "Double +175" for 70 and 105 |
+| Best score, revision | kept after a restart from pause; Max starts without the best of Easy |
+| Reduced motion, revision | the cart and its wheels move 0 in five seconds (5.4 without it) |
+| Notices about slag, revision | at the three sizes the notice stays inside the room the kit keeps for it |
 | Real export, 390 x 844, touch, reduced motion, Hard | run, pause, quality changed to low, medium and high while paused, turned sideways, resumed, lost; no console message, no missing file, no request beyond the export |
 | Real export, 844 x 390, low quality, natural clock | run played out and ended; nothing left on the canvas behind the end card |
 | Keyboard, mouse, touch, simulated controller (test build) | each scripted player poured 50 to 53 ingots in 70 s with ricochets and slag smashed or let fall, lost when it let go, and played again |
@@ -173,6 +187,20 @@ decide, wrong colours and swings at slag. These are models, not people.
 | Good | 129 / 174 / 208 | 82 / 127 / 155 | 53 / 88 / 110 |
 | Good, ricochets whenever there is room | 22 / 99 / 170 | 25 / 77 / 140 | 18 / 56 / 103 |
 
+The last row is from before the revision. A second model, 150 runs each on the revised rules, compares the moves for a player who picks the right mould and errs only in
+timing. Median seconds, and points in thousands:
+
+| Timing error (standard deviation) | Level | Swings only | Half and half | Ricochets only | Ricochets only, before |
+| --- | --- | --- | --- | --- | --- |
+| 0.03 s | Easy | 389, 203 | 325, 294 | 286, 357 | 347, 495 |
+| 0.03 s | Max | 234, 261 | 195, 383 | 169, 475 | 209, 670 |
+| 0.045 s | Easy | 220, 62 | 139, 59 | 105, 51 | 127, 83 |
+| 0.045 s | Max | 132, 80 | 83, 77 | 55, 62 | 106, 184 |
+| 0.06 s | Easy | 135, 26 | 74, 13 | 50, 9 | 53, 11 |
+| 0.06 s | Max | 64, 19 | 38, 16 | 23, 9 | 30, 20 |
+
+So ricochets alone pay best only for a very exact player, who gives up about a quarter of the run for it.
+
 A good player's median run on Easy ends at 2.4x with the speed still rising. The title screen's faultless player always failed too, at about 11 minutes.
 
 ### Review probe
@@ -186,12 +214,12 @@ The core principles of the six domains were read and applied to what the game dr
 
 | Domain | Coverage, finding and fix |
 | --- | --- |
-| Accessibility | Checked: every action by keyboard, mouse, touch and controller; metal told by shape as well as colour; reduced motion turns off shake, flares, wide rings and the turning daylight (`src/game/foundry.ts`, `flare` and `fans`). Not performed: screen reader, native zoom. |
+| Accessibility | Checked: every action by keyboard, mouse, touch and controller; metal told by shape as well as colour; reduced motion turns off the cart and flywheels (revision, `src/game/machines.ts`), shake, flares, wide rings and the turning daylight (`src/game/foundry.ts`, `flare` and `fans`). Not performed: screen reader, native zoom. |
 | Layout | Checked at the three sizes. The floor count and points stay inside `layout().free`. No finding. |
-| Writing | The briefing named the ricochet before a player had swung once; it now gives the situation, the move and how it ends (`src/game/index.ts`, `briefing`). The ricochet is explained in play. |
+| Writing | Revision, medium: a notice forbade swinging at slag though a ricochet scores on it; it now names both answers (`src/game/index.ts`, `SLAG_HINT`). The briefing named the ricochet before a player had swung once; it now gives the situation, the move and how it ends (`src/game/index.ts`, `briefing`). The ricochet is explained in play. |
 | Typography | Checked: three canvas sizes in one family. No finding. |
 | Colors | Medium: jade and any ingot near the lamp bleached towards white; `vivid` (`src/game/metals.ts`) and a lamp without falloff (`src/game/foundry.ts`, `key`) keep the colour. Medium: fires stood behind the read-outs on a phone on its side; the top edge is darkened (`src/game/view.ts`, `LENS`). |
-| UI | Medium: a mirrored ingot far below a high one read as a second ingot; the mirror fades with height (`src/game/ingots.ts`, `seen`). Low: the swing's light washed out the floor at low quality; dimmed (`src/game/smith.ts`, `fan`). |
+| UI | Revision, medium: the ring looked closed after the ricochet's window had passed; its inner mark now shows the window (`src/game/ingots.ts`, `onRing`). Medium: two awards printed over each other; joined (`src/game/index.ts`, `showAwards`). Medium: a mirrored ingot far below a high one read as a second ingot; the mirror fades with height (`src/game/ingots.ts`, `seen`). Low: the swing's light washed out the floor at low quality; dimmed (`src/game/smith.ts`, `fan`). |
 
 ### Limitations
 
@@ -201,6 +229,8 @@ The core principles of the six domains were read and applied to what the game dr
 - `index.html` is the publisher's file and was not edited, so a shared link has no picture or description, and its title is "Game" until the kit sets the name on load.
 - Letters in the kit's own read-outs are capitals with wide spacing, which the guide advises against; they are the publisher's.
 - Without a host page the kit keeps the best score until the page is reloaded; the host page stores it for longer. The save message was not tested against a real host.
+- In software Chromium the floor count sometimes stayed behind the end card at 844 x 390 (about one run in ten, before and after the revision), though the
+  game had wiped the canvas last. Wiping it again or giving it a new buffer changed nothing, and stepped runs always end empty. It looks like a fault of that browser under load; it was not checked on a real phone.
 - The kit misses a touch shorter than one frame.
 
 To install, preview and rebuild, see `README.md`.

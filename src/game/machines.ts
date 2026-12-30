@@ -74,21 +74,20 @@ export function buildMachines(kit: Kit, scene: THREE.Scene, batch: Batch, stuff:
   for (let i = 0; i < 5; i += 1) part(new THREE.BoxGeometry(0.26, 0.2, 0.72), hot, -0.68 + i * 0.34, 0.66 + (i % 2) * 0.07, 0, cart);
   const wheels = [-0.6, 0.6].flatMap((x) => [-0.42, 0.42].map((z) => part(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 14).rotateX(Math.PI / 2), iron, x, 0.3, z, cart)));
 
-  let time = 0;
+  let time = 0; // stands still while the player asks for less motion
   let lift = 1; // 1 is up, 0 is on the anvil
   let falling = false;
   return {
     blow() { falling = true; },
     update(dt) {
-      time += dt;
+      if (!kit.reducedMotion) time += dt;
       if (falling) {
         lift -= dt * 14;
         if (lift <= 0) { lift = 0; falling = false; for (const { at } of hammers) struck(at.x, at.y + 0.1, at.z); }
       } else lift += (1 - lift) * (1 - Math.exp(-dt * 5));
-      const still = kit.reducedMotion ? 0.3 : 1;
       for (const { side, beam, wheel } of hammers) {
         beam.rotation.z = side * -(0.02 + lift * 0.3);
-        wheel.rotation.z = -side * time * 2.4 * still;
+        wheel.rotation.z = -side * time * 2.4;
       }
       const x = Math.sin(time * 0.16) * 7.5;
       for (const wheel of wheels) wheel.rotation.z = -x / 0.2;
